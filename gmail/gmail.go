@@ -117,6 +117,42 @@ type deleteCall interface {
 	Do(opts ...googleapi.CallOption) error
 }
 
+type realGmailFilterService struct {
+	svc *gmail.UsersSettingsFiltersService
+}
+
+func (svc realGmailFilterService) Create(userId string, f *gmail.Filter) createCall {
+	return realCreateCall{svc.svc.Create(userId, f)}
+}
+
+func (svc realGmailFilterService) Delete(userId, filterId string) deleteCall {
+	return realDeleteCall{svc.svc.Delete(userId, filterId)}
+}
+
+type realCreateCall struct {
+	call *gmail.UsersSettingsFiltersCreateCall
+}
+
+func (c realCreateCall) Context(ctx context.Context) createCall {
+	return realCreateCall{c.call.Context(ctx)}
+}
+
+func (c realCreateCall) Do(opts ...googleapi.CallOption) (*gmail.Filter, error) {
+	return c.call.Do(opts...)
+}
+
+type realDeleteCall struct {
+	call *gmail.UsersSettingsFiltersDeleteCall
+}
+
+func (d realDeleteCall) Context(ctx context.Context) deleteCall {
+	return realDeleteCall{d.call.Context(ctx)}
+}
+
+func (d realDeleteCall) Do(opts ...googleapi.CallOption) error {
+	return d.call.Do(opts...)
+}
+
 type apiAction interface {
 	execute(ctx context.Context, svc gmailFilterService, userId string) error
 }
