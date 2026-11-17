@@ -1,4 +1,4 @@
-package main
+package bucket
 
 import (
 	"testing"
@@ -48,7 +48,7 @@ func TestParseDeps(t *testing.T) {
 	}
 }
 
-func TestConvertBuckets(t *testing.T) {
+func TestConvertAll(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		buckets []Bucket
@@ -209,7 +209,7 @@ func TestConvertBuckets(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := convertBuckets(tc.buckets)
+			got := ConvertAll(tc.buckets)
 			if diff := cmp.Diff(tc.want, got, cmp.AllowUnexported(filterAndDeps{}), cmpopts.EquateEmpty()); diff != "" {
 				t.Errorf("convertBuckets(...) diff (-want +got):\n%s", diff)
 			}
