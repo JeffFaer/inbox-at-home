@@ -28,8 +28,8 @@ func TestCalculateDelta(t *testing.T) {
 				mark(filterBuilder{query: "subject:filter2", label: "filter2"}.build()),
 			},
 			want: []gmail.Filter{
-				mark(filterBuilder{query: "subject:filter1", label: "filter1"}.build()),
-				mark(filterBuilder{query: "subject:filter2", label: "filter2"}.build()),
+				mark(filterBuilder{id: "autoid#0", query: "subject:filter1", label: "filter1"}.build()),
+				mark(filterBuilder{id: "autoid#1", query: "subject:filter2", label: "filter2"}.build()),
 			},
 		},
 		{
@@ -43,8 +43,8 @@ func TestCalculateDelta(t *testing.T) {
 			},
 			want: []gmail.Filter{
 				filterBuilder{id: "filter1"}.build(),
-				mark(filterBuilder{query: "subject:filter2", label: "filter2"}.build()),
-				mark(filterBuilder{query: "subject:filter3", label: "filter3"}.build()),
+				mark(filterBuilder{id: "autoid#0", query: "subject:filter2", label: "filter2"}.build()),
+				mark(filterBuilder{id: "autoid#1", query: "subject:filter3", label: "filter3"}.build()),
 			},
 		},
 		{
@@ -57,12 +57,12 @@ func TestCalculateDelta(t *testing.T) {
 				mark(filterBuilder{query: "subject:filter3", label: "filter3"}.build()),
 			},
 			want: []gmail.Filter{
-				mark(filterBuilder{query: "subject:filter2", label: "filter2"}.build()),
-				mark(filterBuilder{query: "subject:filter3", label: "filter3"}.build()),
+				mark(filterBuilder{id: "autoid#0", query: "subject:filter2", label: "filter2"}.build()),
+				mark(filterBuilder{id: "autoid#1", query: "subject:filter3", label: "filter3"}.build()),
 			},
 		},
 		{
-			name: "MarkedAndUnmarkedPreExisting",
+			name: "MarkedAndUnmarkedPreExisting_ReplacesIncorrectMarked",
 			existing: []gmail.Filter{
 				filterBuilder{id: "filter1"}.build(),
 				mark(filterBuilder{id: "filter2"}.build()),
@@ -74,9 +74,27 @@ func TestCalculateDelta(t *testing.T) {
 			},
 			want: []gmail.Filter{
 				filterBuilder{id: "filter1"}.build(),
-				filterBuilder{label: "filter3"}.build(),
+				filterBuilder{id: "autoid#0", label: "filter3"}.build(),
+				mark(filterBuilder{id: "autoid#1", query: "subject:filter4", label: "filter4"}.build()),
+				mark(filterBuilder{id: "autoid#2", query: "subject:filter5", label: "filter5"}.build()),
+			},
+		},
+		{
+			name: "MarkedAndUnmarkedPreExisting_PreservedCorrectMarked",
+			existing: []gmail.Filter{
+				filterBuilder{id: "filter1"}.build(),
+				mark(filterBuilder{id: "filter2", query: "subject:filter2", label: "filter2"}.build()),
+				filterBuilder{id: "filter3", label: "filter3"}.build(),
+			},
+			inboxFilters: []gmail.Filter{
+				mark(filterBuilder{query: "subject:filter2", label: "filter2"}.build()),
 				mark(filterBuilder{query: "subject:filter4", label: "filter4"}.build()),
-				mark(filterBuilder{query: "subject:filter5", label: "filter5"}.build()),
+			},
+			want: []gmail.Filter{
+				filterBuilder{id: "filter1"}.build(),
+				mark(filterBuilder{id: "filter2", query: "subject:filter2", label: "filter2"}.build()),
+				filterBuilder{id: "filter3", label: "filter3"}.build(),
+				mark(filterBuilder{id: "autoid#0", query: "subject:filter4", label: "filter4"}.build()),
 			},
 		},
 	} {
@@ -116,7 +134,7 @@ func (b filterBuilder) build() gmail.Filter {
 }
 
 func apply(filters []gmail.Filter, actions []apiAction) ([]gmail.Filter, error) {
-	svc := &fakeGmailFilterService{filters}
+	svc := &fakeGmailFilterService{filters: filters}
 	for _, a := range actions {
 		if err := a.execute(context.Background(), svc, "me"); err != nil {
 			return nil, err
@@ -126,7 +144,8 @@ func apply(filters []gmail.Filter, actions []apiAction) ([]gmail.Filter, error) 
 }
 
 type fakeGmailFilterService struct {
-	filters []gmail.Filter
+	filters     []gmail.Filter
+	createCount int
 }
 
 type fakeCreateCall struct {
@@ -139,8 +158,11 @@ func (c fakeCreateCall) Context(context.Context) createCall {
 }
 
 func (c fakeCreateCall) Do(...googleapi.CallOption) (*gmail.Filter, error) {
-	c.svc.filters = append(c.svc.filters, *c.f)
-	return c.f, nil
+	f := *c.f
+	f.Id = fmt.Sprintf("autoid#%d", c.svc.createCount)
+	c.svc.createCount++
+	c.svc.filters = append(c.svc.filters, f)
+	return &f, nil
 }
 
 type fakeDeleteCall struct {
