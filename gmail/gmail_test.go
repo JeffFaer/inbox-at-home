@@ -11,7 +11,7 @@ import (
 	"google.golang.org/api/googleapi"
 )
 
-func TestCalculateDelta(t *testing.T) {
+func TestSync(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
 		existing     []gmail.Filter
@@ -24,8 +24,8 @@ func TestCalculateDelta(t *testing.T) {
 		{
 			name: "NoPreExisting",
 			inboxFilters: []gmail.Filter{
-				mark(filterBuilder{query: "subject:filter1", label: "filter1"}.build()),
-				mark(filterBuilder{query: "subject:filter2", label: "filter2"}.build()),
+				filterBuilder{query: "subject:filter1", label: "filter1"}.build(),
+				filterBuilder{query: "subject:filter2", label: "filter2"}.build(),
 			},
 			want: []gmail.Filter{
 				mark(filterBuilder{id: "autoid#0", query: "subject:filter1", label: "filter1"}.build()),
@@ -38,8 +38,8 @@ func TestCalculateDelta(t *testing.T) {
 				filterBuilder{id: "filter1"}.build(),
 			},
 			inboxFilters: []gmail.Filter{
-				mark(filterBuilder{query: "subject:filter2", label: "filter2"}.build()),
-				mark(filterBuilder{query: "subject:filter3", label: "filter3"}.build()),
+				filterBuilder{query: "subject:filter2", label: "filter2"}.build(),
+				filterBuilder{query: "subject:filter3", label: "filter3"}.build(),
 			},
 			want: []gmail.Filter{
 				filterBuilder{id: "filter1"}.build(),
@@ -53,8 +53,8 @@ func TestCalculateDelta(t *testing.T) {
 				mark(filterBuilder{id: "filter1"}.build()),
 			},
 			inboxFilters: []gmail.Filter{
-				mark(filterBuilder{query: "subject:filter2", label: "filter2"}.build()),
-				mark(filterBuilder{query: "subject:filter3", label: "filter3"}.build()),
+				filterBuilder{query: "subject:filter2", label: "filter2"}.build(),
+				filterBuilder{query: "subject:filter3", label: "filter3"}.build(),
 			},
 			want: []gmail.Filter{
 				mark(filterBuilder{id: "autoid#0", query: "subject:filter2", label: "filter2"}.build()),
@@ -69,8 +69,8 @@ func TestCalculateDelta(t *testing.T) {
 				filterBuilder{id: "filter3", label: "filter3"}.build(),
 			},
 			inboxFilters: []gmail.Filter{
-				mark(filterBuilder{query: "subject:filter4", label: "filter4"}.build()),
-				mark(filterBuilder{query: "subject:filter5", label: "filter5"}.build()),
+				filterBuilder{query: "subject:filter4", label: "filter4"}.build(),
+				filterBuilder{query: "subject:filter5", label: "filter5"}.build(),
 			},
 			want: []gmail.Filter{
 				filterBuilder{id: "filter1"}.build(),
@@ -87,8 +87,8 @@ func TestCalculateDelta(t *testing.T) {
 				filterBuilder{id: "filter3", label: "filter3"}.build(),
 			},
 			inboxFilters: []gmail.Filter{
-				mark(filterBuilder{query: "subject:filter2", label: "filter2"}.build()),
-				mark(filterBuilder{query: "subject:filter4", label: "filter4"}.build()),
+				filterBuilder{query: "subject:filter2", label: "filter2"}.build(),
+				filterBuilder{query: "subject:filter4", label: "filter4"}.build(),
 			},
 			want: []gmail.Filter{
 				filterBuilder{id: "filter1"}.build(),
@@ -105,8 +105,8 @@ func TestCalculateDelta(t *testing.T) {
 				mark(filterBuilder{id: "filter3"}.build()),
 			},
 			inboxFilters: []gmail.Filter{
-				mark(filterBuilder{id: "filter1"}.build()),
-				mark(filterBuilder{id: "filter2"}.build()),
+				filterBuilder{id: "filter1"}.build(),
+				filterBuilder{id: "filter2"}.build(),
 			},
 			want: []gmail.Filter{
 				mark(filterBuilder{id: "filter1"}.build()),
@@ -115,12 +115,13 @@ func TestCalculateDelta(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			actions := calculateDelta(tc.existing, tc.inboxFilters)
-			got, err := apply(tc.existing, actions)
-			if err != nil {
-				t.Errorf("Failed to apply apiActions to tc.existing: %v", err)
+			svc := &fakeGmailFilterService{filters: tc.existing}
+
+			if err := sync(context.Background(), svc, tc.inboxFilters); err != nil {
+				t.Errorf("sync = %v", err)
 			}
-			if diff := cmp.Diff(tc.want, got); diff != "" {
+
+			if diff := cmp.Diff(tc.want, svc.filters); diff != "" {
 				t.Errorf("Unexpected result (-want +got):\n%s", diff)
 			}
 		})
@@ -149,19 +150,25 @@ func (b filterBuilder) build() gmail.Filter {
 	return ret
 }
 
-func apply(filters []gmail.Filter, actions []apiAction) ([]gmail.Filter, error) {
-	svc := &fakeGmailFilterService{filters: filters}
-	for _, a := range actions {
-		if err := a.execute(context.Background(), svc, "me"); err != nil {
-			return nil, err
-		}
-	}
-	return svc.filters, nil
-}
-
 type fakeGmailFilterService struct {
 	filters     []gmail.Filter
 	createCount int
+}
+
+type fakeListCall struct {
+	svc *fakeGmailFilterService
+}
+
+func (l fakeListCall) Context(context.Context) listCall {
+	return l
+}
+
+func (l fakeListCall) Do(...googleapi.CallOption) ([]*gmail.Filter, error) {
+	ret := make([]*gmail.Filter, len(l.svc.filters))
+	for i, f := range l.svc.filters {
+		ret[i] = &f
+	}
+	return ret, nil
 }
 
 type fakeCreateCall struct {
@@ -197,6 +204,10 @@ func (d fakeDeleteCall) Do(...googleapi.CallOption) error {
 	}
 	d.svc.filters = slices.Delete(d.svc.filters, i, i+1)
 	return nil
+}
+
+func (svc *fakeGmailFilterService) List(userId string) listCall {
+	return fakeListCall{svc}
 }
 
 func (svc *fakeGmailFilterService) Create(userId string, f *gmail.Filter) createCall {

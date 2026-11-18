@@ -8,14 +8,34 @@ import (
 	"google.golang.org/api/googleapi"
 )
 
-func calculateDelta(existing, inboxFilters []gmail.Filter) []apiAction {
+func sync(ctx context.Context, svc gmailFilterService, filters []gmail.Filter) error {
+	for i, f := range filters {
+		filters[i] = mark(f)
+	}
+
+	existing, err := svc.List("me").Context(ctx).Do()
+	if err != nil {
+		return err
+	}
+
+	actions := calculateDelta(existing, filters)
+	for _, a := range actions {
+		if err := a.execute(ctx, svc, "me"); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func calculateDelta(existing []*gmail.Filter, inboxFilters []gmail.Filter) []apiAction {
 	for len(existing) > 0 && len(inboxFilters) > 0 {
-		if !marked(existing[0]) {
+		if !marked(*existing[0]) {
 			existing = existing[1:]
 			continue
 		}
 
-		if equivalent(existing[0], inboxFilters[0]) {
+		if equivalent(*existing[0], inboxFilters[0]) {
 			existing = existing[1:]
 			inboxFilters = inboxFilters[1:]
 			continue
@@ -37,9 +57,9 @@ func calculateDelta(existing, inboxFilters []gmail.Filter) []apiAction {
 	var others []apiAction
 	for i, f := range existing {
 		deletes[i] = delete(f.Id)
-		if !marked(f) {
+		if !marked(*f) {
 			f.Id = ""
-			others = append(others, create(f))
+			others = append(others, create(*f))
 		}
 	}
 
@@ -105,12 +125,18 @@ func equivalentCriteria(a, b *gmail.FilterCriteria) bool {
 }
 
 type gmailFilterService interface {
+	List(userId string) listCall
 	Create(userId string, f *gmail.Filter) createCall
 	Delete(userId, filterId string) deleteCall
 }
 
 type apiCall[Self apiCall[Self]] interface {
 	Context(context.Context) Self
+}
+
+type listCall interface {
+	apiCall[listCall]
+	Do(opts ...googleapi.CallOption) ([]*gmail.Filter, error)
 }
 
 type createCall interface {
@@ -127,12 +153,32 @@ type realGmailFilterService struct {
 	svc *gmail.UsersSettingsFiltersService
 }
 
+func (svc realGmailFilterService) List(userId string) listCall {
+	return realListCall{svc.svc.List(userId)}
+}
+
 func (svc realGmailFilterService) Create(userId string, f *gmail.Filter) createCall {
 	return realCreateCall{svc.svc.Create(userId, f)}
 }
 
 func (svc realGmailFilterService) Delete(userId, filterId string) deleteCall {
 	return realDeleteCall{svc.svc.Delete(userId, filterId)}
+}
+
+type realListCall struct {
+	call *gmail.UsersSettingsFiltersListCall
+}
+
+func (l realListCall) Context(ctx context.Context) listCall {
+	return realListCall{l.call.Context(ctx)}
+}
+
+func (l realListCall) Do(opts ...googleapi.CallOption) ([]*gmail.Filter, error) {
+	resp, err := l.call.Do(opts...)
+	if err != nil {
+		return nil, err
+	}
+	return resp.Filter, nil
 }
 
 type realCreateCall struct {
