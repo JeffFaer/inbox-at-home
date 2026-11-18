@@ -65,7 +65,12 @@ func marked(f gmail.Filter) bool {
 }
 
 func equivalent(a, b gmail.Filter) bool {
-	return equivalentAction(a.Action, b.Action) && equivalentCriteria(a.Criteria, b.Criteria)
+	return true &&
+		// keep-sorted start
+		// intentionally omitted: a.Id == b.Id
+		equivalentAction(a.Action, b.Action) &&
+		equivalentCriteria(a.Criteria, b.Criteria)
+	// keep-sorted end
 }
 
 func equivalentAction(a, b *gmail.FilterAction) bool {
@@ -74,9 +79,9 @@ func equivalentAction(a, b *gmail.FilterAction) bool {
 	}
 	return a != nil && b != nil &&
 		// keep-sorted start
+		a.Forward == b.Forward &&
 		slices.Equal(a.AddLabelIds, b.AddLabelIds) &&
-		slices.Equal(a.RemoveLabelIds, b.RemoveLabelIds) &&
-		a.Forward == b.Forward
+		slices.Equal(a.RemoveLabelIds, b.RemoveLabelIds)
 	// keep-sorted end
 }
 
@@ -86,15 +91,15 @@ func equivalentCriteria(a, b *gmail.FilterCriteria) bool {
 	}
 	return a != nil && b != nil &&
 		// keep-sorted start
-		a.To == b.To &&
-		a.From == b.From &&
-		a.Subject == b.Subject &&
-		a.Size == b.Size &&
-		a.HasAttachment == b.HasAttachment &&
 		a.ExcludeChats == b.ExcludeChats &&
-		a.SizeComparison == b.SizeComparison &&
+		a.From == b.From &&
+		a.HasAttachment == b.HasAttachment &&
+		a.NegatedQuery == b.NegatedQuery &&
 		a.Query == b.Query &&
-		a.NegatedQuery == b.NegatedQuery
+		a.Size == b.Size &&
+		a.SizeComparison == b.SizeComparison &&
+		a.Subject == b.Subject &&
+		a.To == b.To
 	// keep-sorted end
 }
 
