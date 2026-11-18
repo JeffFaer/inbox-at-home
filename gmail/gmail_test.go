@@ -97,6 +97,22 @@ func TestCalculateDelta(t *testing.T) {
 				mark(filterBuilder{id: "autoid#0", query: "subject:filter4", label: "filter4"}.build()),
 			},
 		},
+		{
+			name: "MarkedPreExisting_PreservedCorrectMarked_DeletesAdditionalMarked",
+			existing: []gmail.Filter{
+				mark(filterBuilder{id: "filter1"}.build()),
+				mark(filterBuilder{id: "filter2"}.build()),
+				mark(filterBuilder{id: "filter3"}.build()),
+			},
+			inboxFilters: []gmail.Filter{
+				mark(filterBuilder{id: "filter1"}.build()),
+				mark(filterBuilder{id: "filter2"}.build()),
+			},
+			want: []gmail.Filter{
+				mark(filterBuilder{id: "filter1"}.build()),
+				mark(filterBuilder{id: "filter2"}.build()),
+			},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			actions := calculateDelta(tc.existing, tc.inboxFilters)

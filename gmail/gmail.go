@@ -20,6 +20,7 @@ func calculateDelta(existing, inboxFilters []gmail.Filter) []apiAction {
 			inboxFilters = inboxFilters[1:]
 			continue
 		}
+
 		break
 	}
 
