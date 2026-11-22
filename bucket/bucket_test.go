@@ -5,7 +5,6 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
-	gmail "google.golang.org/api/gmail/v1"
 )
 
 func TestParseDeps(t *testing.T) {
@@ -48,11 +47,11 @@ func TestParseDeps(t *testing.T) {
 	}
 }
 
-func TestConvertAll(t *testing.T) {
+func TestFlatten(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		buckets []Bucket
-		want    []gmail.Filter
+		want    []Filter
 	}{
 		{
 			name: "SimpleBucket",
@@ -60,14 +59,10 @@ func TestConvertAll(t *testing.T) {
 				Name:  "GitHub",
 				Query: "from:github.com",
 			}},
-			want: []gmail.Filter{
+			want: []Filter{
 				{
-					Criteria: &gmail.FilterCriteria{
-						Query: "from:github.com",
-					},
-					Action: &gmail.FilterAction{
-						AddLabelIds: []string{"GitHub"},
-					},
+					LabelName: "GitHub",
+					Query:     "from:github.com",
 				},
 			},
 		},
@@ -87,38 +82,22 @@ func TestConvertAll(t *testing.T) {
 					},
 				},
 			}},
-			want: []gmail.Filter{
+			want: []Filter{
 				{
-					Criteria: &gmail.FilterCriteria{
-						Query: "from:github.com",
-					},
-					Action: &gmail.FilterAction{
-						AddLabelIds: []string{"zzz/inbox-at-home/GitHub"},
-					},
+					LabelName: "zzz/inbox-at-home/GitHub",
+					Query:     "from:github.com",
 				},
 				{
-					Criteria: &gmail.FilterCriteria{
-						Query: "label:zzz/inbox-at-home/GitHub (subject:inbox-at-home)",
-					},
-					Action: &gmail.FilterAction{
-						AddLabelIds: []string{"GitHub/inbox-at-home"},
-					},
+					LabelName: "GitHub/inbox-at-home",
+					Query:     "label:zzz/inbox-at-home/GitHub (subject:inbox-at-home)",
 				},
 				{
-					Criteria: &gmail.FilterCriteria{
-						Query: "label:zzz/inbox-at-home/GitHub (subject:tmux-vcs-sync OR subject:tvs) -label:GitHub/inbox-at-home",
-					},
-					Action: &gmail.FilterAction{
-						AddLabelIds: []string{"GitHub/tmux-vcs-sync"},
-					},
+					LabelName: "GitHub/tmux-vcs-sync",
+					Query:     "label:zzz/inbox-at-home/GitHub (subject:tmux-vcs-sync OR subject:tvs) -label:GitHub/inbox-at-home",
 				},
 				{
-					Criteria: &gmail.FilterCriteria{
-						Query: "label:zzz/inbox-at-home/GitHub -label:GitHub/inbox-at-home -label:GitHub/tmux-vcs-sync",
-					},
-					Action: &gmail.FilterAction{
-						AddLabelIds: []string{"GitHub"},
-					},
+					LabelName: "GitHub",
+					Query:     "label:zzz/inbox-at-home/GitHub -label:GitHub/inbox-at-home -label:GitHub/tmux-vcs-sync",
 				},
 			},
 		},
@@ -148,70 +127,42 @@ func TestConvertAll(t *testing.T) {
 					},
 				},
 			}},
-			want: []gmail.Filter{
+			want: []Filter{
 				{
-					Criteria: &gmail.FilterCriteria{
-						Query: "from:github.com",
-					},
-					Action: &gmail.FilterAction{
-						AddLabelIds: []string{"zzz/inbox-at-home/GitHub"},
-					},
+					LabelName: "zzz/inbox-at-home/GitHub",
+					Query:     "from:github.com",
 				},
 				{
-					Criteria: &gmail.FilterCriteria{
-						Query: "label:zzz/inbox-at-home/GitHub (subject:inbox-at-home)",
-					},
-					Action: &gmail.FilterAction{
-						AddLabelIds: []string{"zzz/inbox-at-home/GitHub/inbox-at-home"},
-					},
+					LabelName: "zzz/inbox-at-home/GitHub/inbox-at-home",
+					Query:     "label:zzz/inbox-at-home/GitHub (subject:inbox-at-home)",
 				},
 				{
-					Criteria: &gmail.FilterCriteria{
-						Query: "label:zzz/inbox-at-home/GitHub/inbox-at-home (subject:PR)",
-					},
-					Action: &gmail.FilterAction{
-						AddLabelIds: []string{"GitHub/inbox-at-home/PRs"},
-					},
+					LabelName: "GitHub/inbox-at-home/PRs",
+					Query:     "label:zzz/inbox-at-home/GitHub/inbox-at-home (subject:PR)",
 				},
 				{
-					Criteria: &gmail.FilterCriteria{
-						Query: "label:zzz/inbox-at-home/GitHub (subject:tmux-vcs-sync OR subject:tvs) -label:zzz/inbox-at-home/GitHub/inbox-at-home",
-					},
-					Action: &gmail.FilterAction{
-						AddLabelIds: []string{"GitHub/tmux-vcs-sync"},
-					},
+					LabelName: "GitHub/tmux-vcs-sync",
+					Query:     "label:zzz/inbox-at-home/GitHub (subject:tmux-vcs-sync OR subject:tvs) -label:zzz/inbox-at-home/GitHub/inbox-at-home",
 				},
 				{
-					Criteria: &gmail.FilterCriteria{
-						Query: "label:zzz/inbox-at-home/GitHub -label:zzz/inbox-at-home/GitHub/inbox-at-home -label:GitHub/tmux-vcs-sync",
-					},
-					Action: &gmail.FilterAction{
-						AddLabelIds: []string{"GitHub"},
-					},
+					LabelName: "GitHub",
+					Query:     "label:zzz/inbox-at-home/GitHub -label:zzz/inbox-at-home/GitHub/inbox-at-home -label:GitHub/tmux-vcs-sync",
 				},
 				{
-					Criteria: &gmail.FilterCriteria{
-						Query: "label:zzz/inbox-at-home/GitHub/inbox-at-home (subject:Discussion) -label:GitHub/inbox-at-home/PRs",
-					},
-					Action: &gmail.FilterAction{
-						AddLabelIds: []string{"GitHub/inbox-at-home/Discussions"},
-					},
+					LabelName: "GitHub/inbox-at-home/Discussions",
+					Query:     "label:zzz/inbox-at-home/GitHub/inbox-at-home (subject:Discussion) -label:GitHub/inbox-at-home/PRs",
 				},
 				{
-					Criteria: &gmail.FilterCriteria{
-						Query: "label:zzz/inbox-at-home/GitHub/inbox-at-home -label:GitHub/inbox-at-home/PRs -label:GitHub/inbox-at-home/Discussions",
-					},
-					Action: &gmail.FilterAction{
-						AddLabelIds: []string{"GitHub/inbox-at-home"},
-					},
+					LabelName: "GitHub/inbox-at-home",
+					Query:     "label:zzz/inbox-at-home/GitHub/inbox-at-home -label:GitHub/inbox-at-home/PRs -label:GitHub/inbox-at-home/Discussions",
 				},
 			},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := ConvertAll(tc.buckets)
-			if diff := cmp.Diff(tc.want, got, cmp.AllowUnexported(filterAndDeps{}), cmpopts.EquateEmpty()); diff != "" {
-				t.Errorf("convertBuckets(...) diff (-want +got):\n%s", diff)
+			got := Flatten(tc.buckets)
+			if diff := cmp.Diff(tc.want, got, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("Flatten(...) diff (-want +got):\n%s", diff)
 			}
 		})
 	}

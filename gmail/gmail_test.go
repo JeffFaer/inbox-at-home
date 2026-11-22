@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/JeffFaer/inbox-at-home/bucket"
 	"github.com/google/go-cmp/cmp"
 	gmail "google.golang.org/api/gmail/v1"
 	"google.golang.org/api/googleapi"
@@ -15,7 +16,7 @@ func TestSync(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
 		existing     []gmail.Filter
-		inboxFilters []gmail.Filter
+		inboxFilters []bucket.Filter
 		want         []gmail.Filter
 	}{
 		{
@@ -23,9 +24,9 @@ func TestSync(t *testing.T) {
 		},
 		{
 			name: "NoPreExisting",
-			inboxFilters: []gmail.Filter{
-				filterBuilder{query: "subject:filter1", label: "filter1"}.build(),
-				filterBuilder{query: "subject:filter2", label: "filter2"}.build(),
+			inboxFilters: []bucket.Filter{
+				{Query: "subject:filter1", LabelName: "filter1"},
+				{Query: "subject:filter2", LabelName: "filter2"},
 			},
 			want: []gmail.Filter{
 				mark(filterBuilder{id: "autoid#0", query: "subject:filter1", label: "filter1"}.build()),
@@ -37,9 +38,9 @@ func TestSync(t *testing.T) {
 			existing: []gmail.Filter{
 				filterBuilder{id: "filter1"}.build(),
 			},
-			inboxFilters: []gmail.Filter{
-				filterBuilder{query: "subject:filter2", label: "filter2"}.build(),
-				filterBuilder{query: "subject:filter3", label: "filter3"}.build(),
+			inboxFilters: []bucket.Filter{
+				{Query: "subject:filter2", LabelName: "filter2"},
+				{Query: "subject:filter3", LabelName: "filter3"},
 			},
 			want: []gmail.Filter{
 				filterBuilder{id: "filter1"}.build(),
@@ -52,9 +53,9 @@ func TestSync(t *testing.T) {
 			existing: []gmail.Filter{
 				mark(filterBuilder{id: "filter1"}.build()),
 			},
-			inboxFilters: []gmail.Filter{
-				filterBuilder{query: "subject:filter2", label: "filter2"}.build(),
-				filterBuilder{query: "subject:filter3", label: "filter3"}.build(),
+			inboxFilters: []bucket.Filter{
+				{Query: "subject:filter2", LabelName: "filter2"},
+				{Query: "subject:filter3", LabelName: "filter3"},
 			},
 			want: []gmail.Filter{
 				mark(filterBuilder{id: "autoid#0", query: "subject:filter2", label: "filter2"}.build()),
@@ -68,9 +69,9 @@ func TestSync(t *testing.T) {
 				mark(filterBuilder{id: "filter2"}.build()),
 				filterBuilder{id: "filter3", label: "filter3"}.build(),
 			},
-			inboxFilters: []gmail.Filter{
-				filterBuilder{query: "subject:filter4", label: "filter4"}.build(),
-				filterBuilder{query: "subject:filter5", label: "filter5"}.build(),
+			inboxFilters: []bucket.Filter{
+				{Query: "subject:filter4", LabelName: "filter4"},
+				{Query: "subject:filter5", LabelName: "filter5"},
 			},
 			want: []gmail.Filter{
 				filterBuilder{id: "filter1"}.build(),
@@ -86,9 +87,9 @@ func TestSync(t *testing.T) {
 				mark(filterBuilder{id: "filter2", query: "subject:filter2", label: "filter2"}.build()),
 				filterBuilder{id: "filter3", label: "filter3"}.build(),
 			},
-			inboxFilters: []gmail.Filter{
-				filterBuilder{query: "subject:filter2", label: "filter2"}.build(),
-				filterBuilder{query: "subject:filter4", label: "filter4"}.build(),
+			inboxFilters: []bucket.Filter{
+				{Query: "subject:filter2", LabelName: "filter2"},
+				{Query: "subject:filter4", LabelName: "filter4"},
 			},
 			want: []gmail.Filter{
 				filterBuilder{id: "filter1"}.build(),
@@ -100,17 +101,17 @@ func TestSync(t *testing.T) {
 		{
 			name: "MarkedPreExisting_PreservedCorrectMarked_DeletesAdditionalMarked",
 			existing: []gmail.Filter{
-				mark(filterBuilder{id: "filter1"}.build()),
-				mark(filterBuilder{id: "filter2"}.build()),
-				mark(filterBuilder{id: "filter3"}.build()),
+				mark(filterBuilder{id: "filter1", query: "subject:filter1", label: "filter1"}.build()),
+				mark(filterBuilder{id: "filter2", query: "subject:filter2", label: "filter2"}.build()),
+				mark(filterBuilder{id: "filter3", query: "subject:filter3", label: "filter3"}.build()),
 			},
-			inboxFilters: []gmail.Filter{
-				filterBuilder{id: "filter1"}.build(),
-				filterBuilder{id: "filter2"}.build(),
+			inboxFilters: []bucket.Filter{
+				{Query: "subject:filter1", LabelName: "filter1"},
+				{Query: "subject:filter2", LabelName: "filter2"},
 			},
 			want: []gmail.Filter{
-				mark(filterBuilder{id: "filter1"}.build()),
-				mark(filterBuilder{id: "filter2"}.build()),
+				mark(filterBuilder{id: "filter1", query: "subject:filter1", label: "filter1"}.build()),
+				mark(filterBuilder{id: "filter2", query: "subject:filter2", label: "filter2"}.build()),
 			},
 		},
 	} {

@@ -2,14 +2,24 @@ package gmail
 
 import (
 	"context"
+	"log/slog"
 	"slices"
 
+	"github.com/JeffFaer/inbox-at-home/bucket"
 	gmail "google.golang.org/api/gmail/v1"
 )
 
-func sync(ctx context.Context, svc gmailFilterService, filters []gmail.Filter) error {
-	for i, f := range filters {
-		filters[i] = mark(f)
+func sync(ctx context.Context, svc gmailFilterService, fs []bucket.Filter) error {
+	filters := make([]gmail.Filter, len(fs))
+	for i, f := range fs {
+		filters[i] = mark(gmail.Filter{
+			Criteria: &gmail.FilterCriteria{
+				Query: f.Query,
+			},
+			Action: &gmail.FilterAction{
+				AddLabelIds: []string{f.LabelName},
+			},
+		})
 	}
 
 	existing, err := svc.List("me").Context(ctx).Do()
@@ -18,6 +28,13 @@ func sync(ctx context.Context, svc gmailFilterService, filters []gmail.Filter) e
 	}
 
 	actions := calculateDelta(existing, filters)
+	var creates int
+	for _, a := range actions {
+		if _, ok := a.(create); ok {
+			creates++
+		}
+	}
+	slog.InfoContext(ctx, "Syncing filters.", "count", creates)
 	for _, a := range actions {
 		if err := a.execute(ctx, svc, "me"); err != nil {
 			return err
@@ -68,6 +85,8 @@ func calculateDelta(existing []*gmail.Filter, inboxFilters []gmail.Filter) []api
 	return ret
 }
 
+var markLabelName = bucket.InternalLabelName("marked")
+
 func mark(f gmail.Filter) gmail.Filter {
 	if marked(f) {
 		return f
@@ -76,12 +95,12 @@ func mark(f gmail.Filter) gmail.Filter {
 	if ret.Action == nil {
 		ret.Action = &gmail.FilterAction{}
 	}
-	ret.Action.AddLabelIds = append(ret.Action.AddLabelIds, "zzz/inbox-at-home/marked")
+	ret.Action.AddLabelIds = append(ret.Action.AddLabelIds, markLabelName)
 	return ret
 }
 
 func marked(f gmail.Filter) bool {
-	return f.Action != nil && slices.Contains(f.Action.AddLabelIds, "zzz/inbox-at-home/marked")
+	return f.Action != nil && slices.Contains(f.Action.AddLabelIds, markLabelName)
 }
 
 func equivalent(a, b gmail.Filter) bool {
@@ -130,6 +149,7 @@ type apiAction interface {
 type create gmail.Filter
 
 func (c create) execute(ctx context.Context, svc gmailFilterService, userId string) error {
+	slog.InfoContext(ctx, "Creating filter.", "name", c.Action.AddLabelIds[0])
 	f := gmail.Filter(c)
 	_, err := svc.Create(userId, &f).Context(ctx).Do()
 	return err
@@ -138,5 +158,6 @@ func (c create) execute(ctx context.Context, svc gmailFilterService, userId stri
 type delete string
 
 func (d delete) execute(ctx context.Context, svc gmailFilterService, userId string) error {
+	slog.InfoContext(ctx, "Deleting filter.", "name", string(d))
 	return svc.Delete(userId, string(d)).Context(ctx).Do()
 }

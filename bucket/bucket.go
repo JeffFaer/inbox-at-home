@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/JeffFaer/go-stdlib-ext/morecmp"
-	gmail "google.golang.org/api/gmail/v1"
 )
 
 type Bucket struct {
@@ -15,71 +14,73 @@ type Bucket struct {
 	Buckets     []Bucket
 }
 
-func ConvertAll(buckets []Bucket) []gmail.Filter {
+type Filter struct {
+	LabelName string
+	Query     string
+}
+
+func Flatten(buckets []Bucket) []Filter {
 	var filters []filterAndDeps
 	for _, b := range buckets {
-		f, more := convert("", b)
+		f, more := flatten("", b)
 		filters = append(filters, f)
 		filters = append(filters, more...)
 	}
 
 	ordered := topologicalSort(filters, morecmp.Comparing(filterAndDeps.key))
-	ret := make([]gmail.Filter, len(ordered))
+	ret := make([]Filter, len(ordered))
 	for i, f := range ordered {
-		ret[i] = gmail.Filter{
-			Criteria: &gmail.FilterCriteria{
-				Query: f.query,
-			},
-			Action: &gmail.FilterAction{
-				AddLabelIds: []string{f.name},
-			},
-		}
+		ret[i] = f.Filter
 	}
 
 	return ret
 }
 
-func convert(parent string, bucket Bucket) (filterAndDeps, []filterAndDeps) {
+func flatten(parent string, bucket Bucket) (filterAndDeps, []filterAndDeps) {
 	name := bucket.Name
 	if parent != "" {
 		name = concatName(parent, name)
 	}
 
 	baseFilter := filterAndDeps{
-		name:  name,
-		query: bucket.Query,
-		deps:  parseDeps(bucket.Query),
+		Filter: Filter{
+			LabelName: name,
+			Query:     bucket.Query,
+		},
+		deps: parseDeps(bucket.Query),
 	}
 	if parent != "" {
-		baseFilter.query = "(" + baseFilter.query + ")"
+		baseFilter.Query = "(" + baseFilter.Query + ")"
 	}
 	if len(bucket.Buckets) == 0 {
 		return baseFilter, nil
 	}
 
-	baseFilter.name = internalName(baseFilter.name)
+	baseFilter.LabelName = InternalLabelName(baseFilter.LabelName)
 
 	var others []filterAndDeps
 	childNegAgg := ""
 	var childNegDepsAgg []string
 	for _, bucket := range bucket.Buckets {
-		child, more := convert(name, bucket)
-		child.query = fmt.Sprintf("label:%s %s%s", baseFilter.name, child.query, childNegAgg)
-		child.deps = append([]string{baseFilter.name}, child.deps...)
+		child, more := flatten(name, bucket)
+		child.Query = fmt.Sprintf("label:%s %s%s", baseFilter.LabelName, child.Query, childNegAgg)
+		child.deps = append([]string{baseFilter.LabelName}, child.deps...)
 		child.deps = append(child.deps, childNegDepsAgg...)
 
 		others = append(others, child)
 		others = append(others, more...)
 
-		childLabel := child.name
+		childLabel := child.LabelName
 		childNegAgg += " -label:" + childLabel
 		childNegDepsAgg = append(childNegDepsAgg, childLabel)
 	}
 
 	others = append([]filterAndDeps{{
-		name:  name,
-		query: "label:" + baseFilter.name + childNegAgg,
-		deps:  append([]string{baseFilter.name}, childNegDepsAgg...),
+		Filter: Filter{
+			LabelName: name,
+			Query:     "label:" + baseFilter.LabelName + childNegAgg,
+		},
+		deps: append([]string{baseFilter.LabelName}, childNegDepsAgg...),
 	}}, others...)
 	return baseFilter, others
 }
@@ -88,8 +89,14 @@ func concatName(parts ...string) string {
 	return strings.Join(parts, "/")
 }
 
-func internalName(name string) string {
+// InternalFilterName creates a new inbox-at-home "internal" label name for the given label name.
+func InternalLabelName(name string) string {
 	return concatName("zzz/inbox-at-home", name)
+}
+
+// IsInternalLabelName determines whether the given label name is an inbox-at-home "internal" label name.
+func IsInternalLabelName(name string) bool {
+	return strings.HasPrefix(name, "zzz/inbox-at-home")
 }
 
 var labelRegex = regexp.MustCompile(`\blabel:(.+?)\b`)
@@ -104,13 +111,12 @@ func parseDeps(query string) []string {
 }
 
 type filterAndDeps struct {
-	name  string
-	query string
-	deps  []string
+	Filter
+	deps []string
 }
 
 func (f filterAndDeps) key() string {
-	return f.name
+	return f.LabelName
 }
 
 func (f filterAndDeps) inNeighbors() []string {
