@@ -9,7 +9,7 @@ import (
 	gmail "google.golang.org/api/gmail/v1"
 )
 
-func sync(ctx context.Context, svc gmailFilterService, fs []bucket.Filter) error {
+func sync(ctx context.Context, svc gmailService, fs []bucket.Filter) error {
 	filters := make([]gmail.Filter, len(fs))
 	for i, f := range fs {
 		filters[i] = mark(gmail.Filter{
@@ -22,7 +22,7 @@ func sync(ctx context.Context, svc gmailFilterService, fs []bucket.Filter) error
 		})
 	}
 
-	existing, err := svc.List("me").Context(ctx).Do()
+	existing, err := svc.ListFilters(ctx, "me")
 	if err != nil {
 		return err
 	}
@@ -143,21 +143,20 @@ func equivalentCriteria(a, b *gmail.FilterCriteria) bool {
 }
 
 type apiAction interface {
-	execute(ctx context.Context, svc gmailFilterService, userId string) error
+	execute(ctx context.Context, svc gmailService, userId string) error
 }
 
 type create gmail.Filter
 
-func (c create) execute(ctx context.Context, svc gmailFilterService, userId string) error {
+func (c create) execute(ctx context.Context, svc gmailService, userId string) error {
 	slog.InfoContext(ctx, "Creating filter.", "name", c.Action.AddLabelIds[0])
 	f := gmail.Filter(c)
-	_, err := svc.Create(userId, &f).Context(ctx).Do()
-	return err
+	return svc.CreateFilter(ctx, userId, &f)
 }
 
 type delete string
 
-func (d delete) execute(ctx context.Context, svc gmailFilterService, userId string) error {
+func (d delete) execute(ctx context.Context, svc gmailService, userId string) error {
 	slog.InfoContext(ctx, "Deleting filter.", "name", string(d))
-	return svc.Delete(userId, string(d)).Context(ctx).Do()
+	return svc.DeleteFilter(ctx, userId, string(d))
 }

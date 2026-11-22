@@ -9,7 +9,6 @@ import (
 	"github.com/JeffFaer/inbox-at-home/bucket"
 	"github.com/google/go-cmp/cmp"
 	gmail "google.golang.org/api/gmail/v1"
-	"google.golang.org/api/googleapi"
 )
 
 func TestSync(t *testing.T) {
@@ -116,7 +115,7 @@ func TestSync(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			svc := &fakeGmailFilterService{filters: tc.existing}
+			svc := &fakeGmailService{filters: tc.existing}
 
 			if err := sync(context.Background(), svc, tc.inboxFilters); err != nil {
 				t.Errorf("sync = %v", err)
@@ -151,70 +150,32 @@ func (b filterBuilder) build() gmail.Filter {
 	return ret
 }
 
-type fakeGmailFilterService struct {
+type fakeGmailService struct {
 	filters     []gmail.Filter
 	createCount int
 }
 
-type fakeListCall struct {
-	svc *fakeGmailFilterService
-}
-
-func (l fakeListCall) Context(context.Context) listCall {
-	return l
-}
-
-func (l fakeListCall) Do(...googleapi.CallOption) ([]*gmail.Filter, error) {
-	ret := make([]*gmail.Filter, len(l.svc.filters))
-	for i, f := range l.svc.filters {
+func (svc *fakeGmailService) ListFilters(_ context.Context, userId string) ([]*gmail.Filter, error) {
+	ret := make([]*gmail.Filter, len(svc.filters))
+	for i, f := range svc.filters {
 		ret[i] = &f
 	}
 	return ret, nil
 }
 
-type fakeCreateCall struct {
-	svc *fakeGmailFilterService
-	f   *gmail.Filter
-}
-
-func (c fakeCreateCall) Context(context.Context) createCall {
-	return c
-}
-
-func (c fakeCreateCall) Do(...googleapi.CallOption) (*gmail.Filter, error) {
-	f := *c.f
-	f.Id = fmt.Sprintf("autoid#%d", c.svc.createCount)
-	c.svc.createCount++
-	c.svc.filters = append(c.svc.filters, f)
-	return &f, nil
-}
-
-type fakeDeleteCall struct {
-	svc      *fakeGmailFilterService
-	filterId string
-}
-
-func (d fakeDeleteCall) Context(context.Context) deleteCall {
-	return d
-}
-
-func (d fakeDeleteCall) Do(...googleapi.CallOption) error {
-	i := slices.IndexFunc(d.svc.filters, func(f gmail.Filter) bool { return f.Id == d.filterId })
-	if i < 0 {
-		return fmt.Errorf("filter not found: %v", d.filterId)
-	}
-	d.svc.filters = slices.Delete(d.svc.filters, i, i+1)
+func (svc *fakeGmailService) CreateFilter(_ context.Context, userId string, f *gmail.Filter) error {
+	r := *f
+	r.Id = fmt.Sprintf("autoid#%d", svc.createCount)
+	svc.createCount++
+	svc.filters = append(svc.filters, r)
 	return nil
 }
 
-func (svc *fakeGmailFilterService) List(userId string) listCall {
-	return fakeListCall{svc}
-}
-
-func (svc *fakeGmailFilterService) Create(userId string, f *gmail.Filter) createCall {
-	return fakeCreateCall{svc, f}
-}
-
-func (svc *fakeGmailFilterService) Delete(userId, filterId string) deleteCall {
-	return fakeDeleteCall{svc, filterId}
+func (svc *fakeGmailService) DeleteFilter(_ context.Context, userId, filterId string) error {
+	i := slices.IndexFunc(svc.filters, func(f gmail.Filter) bool { return f.Id == filterId })
+	if i < 0 {
+		return fmt.Errorf("filter not found: %v", filterId)
+	}
+	svc.filters = slices.Delete(svc.filters, i, i+1)
+	return nil
 }
