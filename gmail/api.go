@@ -7,28 +7,43 @@ import (
 )
 
 type gmailService interface {
-	ListFilters(ctx context.Context, userId string) ([]*gmail.Filter, error)
-	CreateFilter(ctx context.Context, userId string, f *gmail.Filter) error
-	DeleteFilter(ctx context.Context, userId, filterId string) error
+	ListFilters(ctx context.Context, userID string) ([]*gmail.Filter, error)
+	CreateFilter(ctx context.Context, userID string, f *gmail.Filter) error
+	DeleteFilter(ctx context.Context, userID, filterID string) error
+
+	ListLabels(ctx context.Context, userID string) ([]*gmail.Label, error)
+	CreateLabel(ctx context.Context, userID string, l *gmail.Label) (*gmail.Label, error)
 }
 
 type realGmailService struct {
-	svc *gmail.UsersSettingsFiltersService
+	svc *gmail.Service
 }
 
-func (svc realGmailService) ListFilters(ctx context.Context, userId string) ([]*gmail.Filter, error) {
-	resp, err := svc.svc.List(userId).Context(ctx).Do()
+func (svc realGmailService) ListFilters(ctx context.Context, userID string) ([]*gmail.Filter, error) {
+	resp, err := svc.svc.Users.Settings.Filters.List(userID).Context(ctx).Do()
 	if err != nil {
 		return nil, err
 	}
 	return resp.Filter, nil
 }
 
-func (svc realGmailService) CreateFilter(ctx context.Context, userId string, f *gmail.Filter) error {
-	_, err := svc.svc.Create(userId, f).Context(ctx).Do()
+func (svc realGmailService) CreateFilter(ctx context.Context, userID string, f *gmail.Filter) error {
+	_, err := svc.svc.Users.Settings.Filters.Create(userID, f).Context(ctx).Do()
 	return err
 }
 
-func (svc realGmailService) DeleteFilter(ctx context.Context, userId, filterId string) error {
-	return svc.svc.Delete(userId, filterId).Context(ctx).Do()
+func (svc realGmailService) DeleteFilter(ctx context.Context, userID, filterID string) error {
+	return svc.svc.Users.Settings.Filters.Delete(userID, filterID).Context(ctx).Do()
+}
+
+func (svc realGmailService) ListLabels(ctx context.Context, userID string) ([]*gmail.Label, error) {
+	resp, err := svc.svc.Users.Labels.List(userID).Context(ctx).Do()
+	if err != nil {
+		return nil, err
+	}
+	return resp.Labels, nil
+}
+
+func (svc realGmailService) CreateLabel(ctx context.Context, userID string, l *gmail.Label) (*gmail.Label, error) {
+	return svc.svc.Users.Labels.Create(userID, l).Context(ctx).Do()
 }

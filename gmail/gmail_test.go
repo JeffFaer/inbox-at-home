@@ -151,11 +151,14 @@ func (b filterBuilder) build() gmail.Filter {
 }
 
 type fakeGmailService struct {
-	filters     []gmail.Filter
-	createCount int
+	filters        []gmail.Filter
+	newFilterCount int
+
+	labels        []*gmail.Label
+	newLabelCount int
 }
 
-func (svc *fakeGmailService) ListFilters(_ context.Context, userId string) ([]*gmail.Filter, error) {
+func (svc *fakeGmailService) ListFilters(context.Context, string) ([]*gmail.Filter, error) {
 	ret := make([]*gmail.Filter, len(svc.filters))
 	for i, f := range svc.filters {
 		ret[i] = &f
@@ -163,19 +166,36 @@ func (svc *fakeGmailService) ListFilters(_ context.Context, userId string) ([]*g
 	return ret, nil
 }
 
-func (svc *fakeGmailService) CreateFilter(_ context.Context, userId string, f *gmail.Filter) error {
+func (svc *fakeGmailService) CreateFilter(_ context.Context, _ string, f *gmail.Filter) error {
 	r := *f
-	r.Id = fmt.Sprintf("autoid#%d", svc.createCount)
-	svc.createCount++
+	r.Id = fmt.Sprintf("autoid#%d", svc.newFilterCount)
+	svc.newFilterCount++
 	svc.filters = append(svc.filters, r)
 	return nil
 }
 
-func (svc *fakeGmailService) DeleteFilter(_ context.Context, userId, filterId string) error {
-	i := slices.IndexFunc(svc.filters, func(f gmail.Filter) bool { return f.Id == filterId })
+func (svc *fakeGmailService) DeleteFilter(_ context.Context, _, filterID string) error {
+	i := slices.IndexFunc(svc.filters, func(f gmail.Filter) bool { return f.Id == filterID })
 	if i < 0 {
-		return fmt.Errorf("filter not found: %v", filterId)
+		return fmt.Errorf("filter not found: %v", filterID)
 	}
 	svc.filters = slices.Delete(svc.filters, i, i+1)
 	return nil
+}
+
+func (svc *fakeGmailService) ListLabels(context.Context, string) ([]*gmail.Label, error) {
+	ret := make([]*gmail.Label, len(svc.labels))
+	for i, l := range svc.labels {
+		k := *l
+		ret[i] = &k
+	}
+	return ret, nil
+}
+
+func (svc *fakeGmailService) CreateLabel(_ context.Context, _ string, label *gmail.Label) (*gmail.Label, error) {
+	ret := *label
+	ret.Id = fmt.Sprintf("autoid#%d", svc.newLabelCount)
+	svc.newLabelCount++
+	svc.labels = append(svc.labels, &ret)
+	return &ret, nil
 }
