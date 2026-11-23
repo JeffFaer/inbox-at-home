@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"slices"
+	"strings"
 
 	"github.com/JeffFaer/inbox-at-home/bucket"
 	gmail "google.golang.org/api/gmail/v1"
@@ -85,22 +86,29 @@ func calculateDelta(existing []*gmail.Filter, inboxFilters []gmail.Filter) []api
 	return ret
 }
 
-var markLabelName = bucket.InternalLabelName("marked")
+var (
+	markLabelName = bucket.InternalLabelName("mark")
+	markTerm      = "-label:" + markLabelName
+)
 
 func mark(f gmail.Filter) gmail.Filter {
 	if marked(f) {
 		return f
 	}
 	ret := f
-	if ret.Action == nil {
-		ret.Action = &gmail.FilterAction{}
+	if ret.Criteria == nil {
+		ret.Criteria = &gmail.FilterCriteria{}
 	}
-	ret.Action.AddLabelIds = append(ret.Action.AddLabelIds, markLabelName)
+	if len(ret.Criteria.Query) == 0 {
+		ret.Criteria.Query = markTerm
+	} else {
+		ret.Criteria.Query = markTerm + " (" + ret.Criteria.Query + ")"
+	}
 	return ret
 }
 
 func marked(f gmail.Filter) bool {
-	return f.Action != nil && slices.Contains(f.Action.AddLabelIds, markLabelName)
+	return f.Criteria != nil && strings.Contains(f.Criteria.Query, markTerm)
 }
 
 func equivalent(a, b gmail.Filter) bool {
