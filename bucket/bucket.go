@@ -89,14 +89,16 @@ func concatName(parts ...string) string {
 	return strings.Join(parts, "/")
 }
 
+const InternalLabelPrefix = "zzz/inbox-at-home"
+
 // InternalFilterName creates a new inbox-at-home "internal" label name for the given label name.
 func InternalLabelName(name string) string {
-	return concatName("zzz/inbox-at-home", name)
+	return concatName(InternalLabelPrefix, name)
 }
 
 // IsInternalLabelName determines whether the given label name is an inbox-at-home "internal" label name.
 func IsInternalLabelName(name string) bool {
-	return strings.HasPrefix(name, "zzz/inbox-at-home")
+	return strings.HasPrefix(name, InternalLabelPrefix)
 }
 
 var labelRegex = regexp.MustCompile(`\blabel:(.+?)\b`)
