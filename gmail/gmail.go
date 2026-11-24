@@ -2,6 +2,7 @@ package gmail
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -11,31 +12,23 @@ import (
 )
 
 func sync(ctx context.Context, svc gmailService, fs []bucket.Filter) error {
-	filters := make([]gmail.Filter, len(fs))
-	for i, f := range fs {
-		filters[i] = mark(gmail.Filter{
-			Criteria: &gmail.FilterCriteria{
-				Query: f.Query,
-			},
-			Action: &gmail.FilterAction{
-				AddLabelIds: []string{f.LabelName},
-			},
-		})
+	labelLookup, err := fetchOrCreateLabels(ctx, svc, fs)
+	if err != nil {
+		return fmt.Errorf("unable to fetch or create labels: %w", err)
 	}
+	filters := convertFilters(fs, labelLookup)
 
 	existing, err := svc.ListFilters(ctx, "me")
 	if err != nil {
 		return err
 	}
 
-	actions := calculateDelta(existing, filters)
-	var creates int
-	for _, a := range actions {
-		if _, ok := a.(create); ok {
-			creates++
-		}
+	actions := calculateDelta(labelLookup, existing, filters)
+	if len(actions) == 0 {
+		slog.InfoContext(ctx, "Nothing to do!")
+		return nil
 	}
-	slog.InfoContext(ctx, "Syncing filters.", "count", creates)
+	slog.InfoContext(ctx, "Syncing filters.", "actions", len(actions))
 	for _, a := range actions {
 		if err := a.execute(ctx, svc, "me"); err != nil {
 			return err
@@ -45,14 +38,29 @@ func sync(ctx context.Context, svc gmailService, fs []bucket.Filter) error {
 	return nil
 }
 
-func calculateDelta(existing []*gmail.Filter, inboxFilters []gmail.Filter) []apiAction {
+func convertFilters(filters []bucket.Filter, ll *labelLookup) []*gmail.Filter {
+	ret := make([]*gmail.Filter, len(filters))
+	for i, f := range filters {
+		ret[i] = mark(&gmail.Filter{
+			Criteria: &gmail.FilterCriteria{
+				Query: f.Query,
+			},
+			Action: &gmail.FilterAction{
+				AddLabelIds: []string{ll.id(f.LabelName)},
+			},
+		})
+	}
+	return ret
+}
+
+func calculateDelta(labelLookup *labelLookup, existing []*gmail.Filter, inboxFilters []*gmail.Filter) []apiAction {
 	for len(existing) > 0 && len(inboxFilters) > 0 {
-		if !marked(*existing[0]) {
+		if !marked(existing[0]) {
 			existing = existing[1:]
 			continue
 		}
 
-		if equivalent(*existing[0], inboxFilters[0]) {
+		if equivalent(existing[0], inboxFilters[0]) {
 			existing = existing[1:]
 			inboxFilters = inboxFilters[1:]
 			continue
@@ -63,7 +71,7 @@ func calculateDelta(existing []*gmail.Filter, inboxFilters []gmail.Filter) []api
 
 	creates := make([]apiAction, len(inboxFilters))
 	for i, f := range inboxFilters {
-		creates[i] = create(f)
+		creates[i] = create{labelName: labelLookup.name(f.Action.AddLabelIds[0]), f: f}
 	}
 
 	if len(existing) == 0 {
@@ -73,10 +81,22 @@ func calculateDelta(existing []*gmail.Filter, inboxFilters []gmail.Filter) []api
 	deletes := make([]apiAction, len(existing))
 	var others []apiAction
 	for i, f := range existing {
-		deletes[i] = delete(f.Id)
-		if !marked(*f) {
+		var labelID string
+		if f.Action != nil && len(f.Action.AddLabelIds) > 0 {
+			labelID = f.Action.AddLabelIds[0]
+		} else if f.Action != nil && len(f.Action.RemoveLabelIds) > 0 {
+			labelID = f.Action.RemoveLabelIds[0]
+		}
+		labelName := f.Id
+		if labelID != "" {
+			if n := labelLookup.name(labelID); n != "" {
+				labelName = n
+			}
+		}
+		deletes[i] = delete{labelName: labelName, id: f.Id}
+		if !marked(f) {
 			f.Id = ""
-			others = append(others, create(*f))
+			others = append(others, create{labelName: labelName, f: f})
 		}
 	}
 
@@ -91,28 +111,30 @@ var (
 	markTerm      = "-label:" + markLabelName
 )
 
-func mark(f gmail.Filter) gmail.Filter {
+func mark(f *gmail.Filter) *gmail.Filter {
 	if marked(f) {
 		return f
 	}
-	ret := f
-	if ret.Criteria == nil {
-		ret.Criteria = &gmail.FilterCriteria{}
+	if f.Criteria == nil {
+		f.Criteria = &gmail.FilterCriteria{}
 	}
-	if len(ret.Criteria.Query) == 0 {
-		ret.Criteria.Query = markTerm
+	if len(f.Criteria.Query) == 0 {
+		f.Criteria.Query = markTerm
 	} else {
-		ret.Criteria.Query = markTerm + " (" + ret.Criteria.Query + ")"
+		f.Criteria.Query = markTerm + " (" + f.Criteria.Query + ")"
 	}
-	return ret
+	return f
 }
 
-func marked(f gmail.Filter) bool {
-	return f.Criteria != nil && strings.Contains(f.Criteria.Query, markTerm)
+func marked(f *gmail.Filter) bool {
+	return f != nil && f.Criteria != nil && strings.Contains(f.Criteria.Query, markTerm)
 }
 
-func equivalent(a, b gmail.Filter) bool {
-	return true &&
+func equivalent(a, b *gmail.Filter) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	return a != nil && b != nil &&
 		// keep-sorted start
 		// intentionally omitted: a.Id == b.Id
 		equivalentAction(a.Action, b.Action) &&
@@ -154,17 +176,22 @@ type apiAction interface {
 	execute(ctx context.Context, svc gmailService, userId string) error
 }
 
-type create gmail.Filter
-
-func (c create) execute(ctx context.Context, svc gmailService, userId string) error {
-	slog.InfoContext(ctx, "Creating filter.", "name", c.Action.AddLabelIds[0])
-	f := gmail.Filter(c)
-	return svc.CreateFilter(ctx, userId, &f)
+type create struct {
+	labelName string
+	f         *gmail.Filter
 }
 
-type delete string
+func (c create) execute(ctx context.Context, svc gmailService, userId string) error {
+	slog.InfoContext(ctx, "Creating filter.", "name", c.labelName)
+	return svc.CreateFilter(ctx, userId, c.f)
+}
+
+type delete struct {
+	labelName string
+	id        string
+}
 
 func (d delete) execute(ctx context.Context, svc gmailService, userId string) error {
-	slog.InfoContext(ctx, "Deleting filter.", "name", string(d))
-	return svc.DeleteFilter(ctx, userId, string(d))
+	slog.InfoContext(ctx, "Deleting filter.", "name", d.labelName)
+	return svc.DeleteFilter(ctx, userId, d.id)
 }
