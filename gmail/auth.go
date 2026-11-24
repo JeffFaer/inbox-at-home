@@ -11,10 +11,13 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/user"
+	"strconv"
 	"sync"
 	"sync/atomic"
 
 	"github.com/pkg/browser"
+	keyring "github.com/zalando/go-keyring"
 	"golang.org/x/oauth2"
 	gmail "google.golang.org/api/gmail/v1"
 	"google.golang.org/api/option"
@@ -25,17 +28,17 @@ func NewService(ctx context.Context, src oauth2.TokenSource) (*gmail.Service, er
 	return gmail.NewService(ctx, option.WithHTTPClient(client))
 }
 
-func ReadOrCreateToken(ctx context.Context, config *oauth2.Config, path string) oauth2.TokenSource {
+func ReadOrCreateToken(ctx context.Context, config *oauth2.Config) oauth2.TokenSource {
 	return &indirectTokenSource{sync.OnceValue(func() oauth2.TokenSource {
-		tok, err := tokenFromFile(path)
+		tok, err := readToken()
 		if err != nil {
-			if !errors.Is(err, os.ErrNotExist) {
+			if !errors.Is(err, keyring.ErrNotFound) {
 				slog.WarnContext(ctx, "Unable to read oauth token. Will try to create a new one.", "error", err)
 			}
 			// Note: We're not allowing this token to be refreshed. I find it hard to believe this CLI will run for over an hour.
-			return &savingTokenSource{path: path, src: &memoizingTokenSource{src: webTokenSource{ctx, config}}}
+			return &savingTokenSource{src: &memoizingTokenSource{src: webTokenSource{ctx, config}}}
 		}
-		return &savingTokenSource{path: path, last: tok, src: config.TokenSource(ctx, tok)}
+		return &savingTokenSource{last: tok, src: config.TokenSource(ctx, tok)}
 	})}
 }
 
@@ -47,16 +50,48 @@ func (s *indirectTokenSource) Token() (*oauth2.Token, error) {
 	return s.f().Token()
 }
 
-func tokenFromFile(path string) (*oauth2.Token, error) {
-	f, err := os.Open(path)
+func readToken() (*oauth2.Token, error) {
+	raw, err := keyring.Get(keyringService, keyringUser)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
 	tok := new(oauth2.Token)
-	err = json.NewDecoder(f).Decode(tok)
-	return tok, err
+	if err := json.Unmarshal([]byte(raw), tok); err != nil {
+		return nil, err
+	}
+	return tok, nil
 }
+
+func saveToken(token *oauth2.Token) error {
+	b, err := json.Marshal(token)
+	if err != nil {
+		return err
+	}
+	return keyring.Set(keyringService, keyringUser, string(b))
+}
+
+const keyringService = "inbox-at-home"
+
+var keyringUser = func() string {
+	u, err := user.Current()
+	if err == nil && u.Username != "" {
+		return u.Username
+	}
+
+	slog.Warn("Couldn't determine current user.", "error", err)
+	if v := os.Getenv("USER"); v != "" {
+		// Linux
+		return v
+	}
+	if v := os.Getenv("USERNAME"); v != "" {
+		// Windows
+		return v
+	}
+	if v := os.Getuid(); v != -1 {
+		return strconv.Itoa(v)
+	}
+	return "unknown"
+}()
 
 type webTokenSource struct {
 	ctx    context.Context
@@ -196,8 +231,7 @@ func (s *memoizingTokenSource) Token() (*oauth2.Token, error) {
 }
 
 type savingTokenSource struct {
-	path string
-	src  oauth2.TokenSource
+	src oauth2.TokenSource
 
 	m    sync.Mutex
 	last *oauth2.Token
@@ -216,19 +250,10 @@ func (s *savingTokenSource) Token() (*oauth2.Token, error) {
 			slog.Info("Token refreshed.")
 		}
 		s.last = ret
-		if err := saveToken(s.path, ret); err != nil {
+		if err := saveToken(ret); err != nil {
 			slog.Warn("Could not save token.", "error", err)
 		}
 	}
 
 	return ret, nil
-}
-
-func saveToken(path string, token *oauth2.Token) error {
-	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0600)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	return json.NewEncoder(f).Encode(token)
 }
