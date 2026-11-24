@@ -126,8 +126,8 @@ func TestSync(t *testing.T) {
 				svc.filters = tc.existing(svc)
 			}
 
-			if err := sync(context.Background(), svc, tc.inboxFilters); err != nil {
-				t.Errorf("sync = %v", err)
+			if err := syncFilters(context.Background(), svc, tc.inboxFilters); err != nil {
+				t.Errorf("syncFilters = %v", err)
 			}
 
 			labelLookup := new(labelLookup)

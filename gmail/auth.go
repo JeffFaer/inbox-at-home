@@ -11,6 +11,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"sync"
+	"sync/atomic"
 
 	"github.com/pkg/browser"
 	"golang.org/x/oauth2"
@@ -18,27 +20,31 @@ import (
 	"google.golang.org/api/option"
 )
 
-func NewService(ctx context.Context, config *oauth2.Config, tok *oauth2.Token) (*gmail.Service, error) {
-	client := config.Client(ctx, tok)
+func NewService(ctx context.Context, src oauth2.TokenSource) (*gmail.Service, error) {
+	client := oauth2.NewClient(ctx, src)
 	return gmail.NewService(ctx, option.WithHTTPClient(client))
 }
 
-func ReadOrCreateToken(ctx context.Context, config *oauth2.Config, path string) (*oauth2.Token, error) {
-	tok, err := tokenFromFile(path)
-	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			slog.WarnContext(ctx, "Unable to read oauth token. Will try to create a new one.", "error", err)
-		}
-
-		tok, err = tokenFromWeb(ctx, config)
+func ReadOrCreateToken(ctx context.Context, config *oauth2.Config, path string) oauth2.TokenSource {
+	return &indirectTokenSource{sync.OnceValue(func() oauth2.TokenSource {
+		tok, err := tokenFromFile(path)
 		if err != nil {
-			return nil, fmt.Errorf("unable to create oauth token: %w", err)
+			if !errors.Is(err, os.ErrNotExist) {
+				slog.WarnContext(ctx, "Unable to read oauth token. Will try to create a new one.", "error", err)
+			}
+			// Note: We're not allowing this token to be refreshed. I find it hard to believe this CLI will run for over an hour.
+			return &savingTokenSource{path: path, src: &memoizingTokenSource{src: webTokenSource{ctx, config}}}
 		}
-		if err := saveToken(path, tok); err != nil {
-			slog.WarnContext(ctx, "Could not save token.", "error", err)
-		}
-	}
-	return tok, nil
+		return &savingTokenSource{path: path, last: tok, src: config.TokenSource(ctx, tok)}
+	})}
+}
+
+type indirectTokenSource struct {
+	f func() oauth2.TokenSource
+}
+
+func (s *indirectTokenSource) Token() (*oauth2.Token, error) {
+	return s.f().Token()
 }
 
 func tokenFromFile(file string) (*oauth2.Token, error) {
@@ -52,7 +58,14 @@ func tokenFromFile(file string) (*oauth2.Token, error) {
 	return tok, err
 }
 
-func tokenFromWeb(ctx context.Context, config *oauth2.Config) (*oauth2.Token, error) {
+type webTokenSource struct {
+	ctx    context.Context
+	config *oauth2.Config
+}
+
+func (s webTokenSource) Token() (*oauth2.Token, error) {
+	ctx := s.ctx
+
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, fmt.Errorf("failed to listen: %w", err)
@@ -60,7 +73,7 @@ func tokenFromWeb(ctx context.Context, config *oauth2.Config) (*oauth2.Token, er
 	defer listener.Close()
 
 	port := listener.Addr().(*net.TCPAddr).Port
-	redirectCfg := *config
+	redirectCfg := *s.config
 	redirectCfg.RedirectURL = fmt.Sprintf("http://127.0.0.1:%d/callback", port)
 
 	type result struct {
@@ -147,12 +160,70 @@ func generateRandomForURL(c int) string {
 	return base64.RawURLEncoding.EncodeToString(buf)
 }
 
+type memoizingTokenSource struct {
+	src oauth2.TokenSource
+
+	done atomic.Bool
+	m    sync.Mutex
+	tok  *oauth2.Token
+}
+
+func (s *memoizingTokenSource) Token() (*oauth2.Token, error) {
+	if s.done.Load() {
+		return s.tok, nil
+	}
+
+	s.m.Lock()
+	defer s.m.Unlock()
+
+	if s.done.Load() {
+		return s.tok, nil
+	}
+
+	ret, err := s.src.Token()
+	if err != nil {
+		return ret, err
+	}
+
+	s.tok = ret
+	s.done.Store(true)
+	return ret, nil
+}
+
+type savingTokenSource struct {
+	path string
+	src  oauth2.TokenSource
+
+	m    sync.Mutex
+	last *oauth2.Token
+}
+
+func (s *savingTokenSource) Token() (*oauth2.Token, error) {
+	ret, err := s.src.Token()
+	if err != nil {
+		return ret, err
+	}
+
+	s.m.Lock()
+	defer s.m.Unlock()
+	if s.last == nil || s.last.Expiry != ret.Expiry {
+		if s.last != nil {
+			slog.Info("Token refreshed.")
+		}
+		s.last = ret
+		if err := saveToken(s.path, ret); err != nil {
+			slog.Warn("Could not save token.", "error", err)
+		}
+	}
+
+	return ret, nil
+}
+
 func saveToken(path string, token *oauth2.Token) error {
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0600)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	json.NewEncoder(f).Encode(token)
-	return nil
+	return json.NewEncoder(f).Encode(token)
 }

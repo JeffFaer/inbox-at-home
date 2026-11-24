@@ -11,7 +11,7 @@ import (
 	gmail "google.golang.org/api/gmail/v1"
 )
 
-func sync(ctx context.Context, svc gmailService, fs []bucket.Filter) error {
+func syncFilters(ctx context.Context, svc gmailService, fs []bucket.Filter) error {
 	labelLookup, err := fetchOrCreateLabels(ctx, svc, fs)
 	if err != nil {
 		return fmt.Errorf("unable to fetch or create labels: %w", err)
