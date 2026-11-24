@@ -2,6 +2,8 @@ package gmail
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -68,15 +70,24 @@ func tokenFromWeb(ctx context.Context, config *oauth2.Config) (*oauth2.Token, er
 	ch := make(chan result, 1)
 	defer close(ch)
 
+	verifier := oauth2.GenerateVerifier()
+	state := generateRandomForURL(16)
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("/callback", func(w http.ResponseWriter, r *http.Request) {
 		code, err := func() (string, error) {
-			if errParam := r.URL.Query().Get("error"); errParam != "" {
+			q := r.URL.Query()
+
+			if errParam := q.Get("error"); errParam != "" {
 				http.Error(w, "Authorization failed: "+errParam, http.StatusBadRequest)
 				return "", fmt.Errorf("oauth error: %s", errParam)
 			}
+			if q.Get("state") != state {
+				http.Error(w, "Invalid state.", http.StatusBadRequest)
+				return "", fmt.Errorf("state mismatch")
+			}
 
-			code := r.URL.Query().Get("code")
+			code := q.Get("code")
 			if code == "" {
 				http.Error(w, "Missing authorization code", http.StatusBadRequest)
 				return "", fmt.Errorf("missing code in callback")
@@ -109,8 +120,11 @@ func tokenFromWeb(ctx context.Context, config *oauth2.Config) (*oauth2.Token, er
 	}()
 	defer srv.Shutdown(ctx)
 
-	fmt.Println("Authenticaing...")
-	authURL := redirectCfg.AuthCodeURL("state-token", oauth2.AccessTypeOffline)
+	fmt.Println("Authenticating...")
+	authURL := redirectCfg.AuthCodeURL(state,
+		oauth2.AccessTypeOffline,
+		oauth2.S256ChallengeOption(verifier),
+	)
 	if err := browser.OpenURL(authURL); err != nil {
 		slog.WarnContext(ctx, "Failed to automatically open URL.", "error", err)
 		fmt.Printf("Open this URL in your browser:\n%s\n", authURL)
@@ -123,8 +137,14 @@ func tokenFromWeb(ctx context.Context, config *oauth2.Config) (*oauth2.Token, er
 		if res.err != nil {
 			return nil, err
 		}
-		return redirectCfg.Exchange(ctx, res.code)
+		return redirectCfg.Exchange(ctx, res.code, oauth2.VerifierOption(verifier))
 	}
+}
+
+func generateRandomForURL(c int) string {
+	buf := make([]byte, c)
+	rand.Read(buf)
+	return base64.RawURLEncoding.EncodeToString(buf)
 }
 
 func saveToken(path string, token *oauth2.Token) error {
