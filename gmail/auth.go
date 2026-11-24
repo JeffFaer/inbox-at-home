@@ -16,7 +16,7 @@ import (
 
 	"github.com/pkg/browser"
 	"golang.org/x/oauth2"
-	"google.golang.org/api/gmail/v1"
+	gmail "google.golang.org/api/gmail/v1"
 	"google.golang.org/api/option"
 )
 
@@ -47,8 +47,8 @@ func (s *indirectTokenSource) Token() (*oauth2.Token, error) {
 	return s.f().Token()
 }
 
-func tokenFromFile(file string) (*oauth2.Token, error) {
-	f, err := os.Open(file)
+func tokenFromFile(path string) (*oauth2.Token, error) {
+	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +81,10 @@ func (s webTokenSource) Token() (*oauth2.Token, error) {
 		err  error
 	}
 	ch := make(chan result, 1)
-	defer close(ch)
+	var sendResultOnce sync.Once
+	sendResult := func(r result) {
+		sendResultOnce.Do(func() { ch <- r })
+	}
 
 	verifier := oauth2.GenerateVerifier()
 	state := generateRandomForURL(16)
@@ -108,10 +111,11 @@ func (s webTokenSource) Token() (*oauth2.Token, error) {
 
 			return code, nil
 		}()
-		ch <- result{code, err}
 
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		fmt.Fprint(w, `<!DOCTYPE html>
+		sendResult(result{code, err})
+		if err == nil {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			fmt.Fprint(w, `<!DOCTYPE html>
 <html>
 <head><meta charset="utf-8"><title>Authentication Complete</title></head>
 <body>
@@ -123,12 +127,13 @@ func (s webTokenSource) Token() (*oauth2.Token, error) {
   </script>
 </body>
 </html>`)
+		}
 	})
 
 	srv := &http.Server{Handler: mux}
 	go func() {
 		if err := srv.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			ch <- result{err: err}
+			sendResult(result{err: err})
 		}
 	}()
 	defer srv.Shutdown(ctx)
@@ -147,7 +152,7 @@ func (s webTokenSource) Token() (*oauth2.Token, error) {
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case res := <-ch:
-		if res.err != nil {
+		if err := res.err; err != nil {
 			return nil, err
 		}
 		return redirectCfg.Exchange(ctx, res.code, oauth2.VerifierOption(verifier))
