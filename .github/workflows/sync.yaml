@@ -57,7 +57,7 @@ jobs:
             printf '{}\n' > "${WORK_CFG}"
           fi
 
-          python3 - <<'PY'
+          WORK_CFG="${WORK_CFG}" python3 - <<'PY'
           import os, yaml
 
           work_path = os.environ["WORK_CFG"]
