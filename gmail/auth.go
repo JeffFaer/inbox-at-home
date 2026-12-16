@@ -28,17 +28,25 @@ func NewService(ctx context.Context, src oauth2.TokenSource) (*gmail.Service, er
 	return gmail.NewService(ctx, option.WithHTTPClient(client))
 }
 
-func ReadOrCreateToken(ctx context.Context, config *oauth2.Config) oauth2.TokenSource {
+type TokenStore interface {
+	ReadToken() (string, error)
+	WriteToken(string) error
+}
+
+func ReadOrCreateToken(ctx context.Context, config *oauth2.Config, tokenStore TokenStore) oauth2.TokenSource {
+	if tokenStore == nil {
+		tokenStore = keyringTokenStore{keyringService, keyringUser}
+	}
 	return &indirectTokenSource{sync.OnceValue(func() tokenSource {
-		tok, err := readToken()
+		tok, err := readToken(tokenStore)
 		if err != nil || tok.ClientID != config.ClientID {
 			if err != nil && !errors.Is(err, keyring.ErrNotFound) {
 				slog.WarnContext(ctx, "Unable to read oauth token. Will try to create a new one.", "error", err)
 			}
 			// Note: We're not allowing this token to be refreshed. I find it hard to believe this CLI will run for over an hour.
-			return &savingTokenSource{src: &memoizingTokenSource{src: webTokenSource{ctx, config}}}
+			return &savingTokenSource{src: &memoizingTokenSource{src: webTokenSource{ctx, config}}, write: tokenStore.WriteToken}
 		}
-		return &savingTokenSource{last: &tok, src: &annotatingTokenSource{config.TokenSource(ctx, tok.Token), tok.ClientID}}
+		return &savingTokenSource{last: &tok, src: &annotatingTokenSource{config.TokenSource(ctx, tok.Token), tok.ClientID}, write: tokenStore.WriteToken}
 	})}
 }
 
@@ -63,51 +71,29 @@ func (s *indirectTokenSource) Token() (*oauth2.Token, error) {
 	return tok.Token, nil
 }
 
-func readToken() (authToken, error) {
-	raw, err := keyring.Get(keyringService, keyringUser)
+func readToken(s TokenStore) (authToken, error) {
+	raw, err := s.ReadToken()
 	if err != nil {
 		return authToken{}, err
 	}
+
 	var tok authToken
 	if err := json.Unmarshal([]byte(raw), &tok); err != nil {
 		return authToken{}, err
 	}
 	if tok == (authToken{}) || *tok.Token == (oauth2.Token{}) {
-		return authToken{}, fmt.Errorf("keyring contained valid JSON, but no token")
+		return authToken{}, fmt.Errorf("raw token was valid JSON, but not a token")
 	}
 	return tok, nil
 }
 
-func saveToken(token authToken) error {
+func writeToken(write func(string) error, token authToken) error {
 	b, err := json.Marshal(token)
 	if err != nil {
 		return err
 	}
-	return keyring.Set(keyringService, keyringUser, string(b))
+	return write(string(b))
 }
-
-const keyringService = "inbox-at-home"
-
-var keyringUser = func() string {
-	u, err := user.Current()
-	if err == nil && u.Username != "" {
-		return u.Username
-	}
-
-	slog.Warn("Couldn't determine current user.", "error", err)
-	if v := os.Getenv("USER"); v != "" {
-		// Linux
-		return v
-	}
-	if v := os.Getenv("USERNAME"); v != "" {
-		// Windows
-		return v
-	}
-	if v := os.Getuid(); v != -1 {
-		return strconv.Itoa(v)
-	}
-	return "unknown"
-}()
 
 type webTokenSource struct {
 	ctx    context.Context
@@ -264,7 +250,8 @@ func (s *annotatingTokenSource) Token() (authToken, error) {
 }
 
 type savingTokenSource struct {
-	src tokenSource
+	src   tokenSource
+	write func(string) error
 
 	m    sync.Mutex
 	last *authToken
@@ -283,10 +270,45 @@ func (s *savingTokenSource) Token() (authToken, error) {
 			slog.Info("Token refreshed.")
 		}
 		s.last = &ret
-		if err := saveToken(ret); err != nil {
+		if err := writeToken(s.write, ret); err != nil {
 			slog.Warn("Could not save token.", "error", err)
 		}
 	}
 
 	return ret, nil
+}
+
+type keyringTokenStore struct {
+	service, user string
+}
+
+const keyringService = "inbox-at-home"
+
+var keyringUser = func() string {
+	u, err := user.Current()
+	if err == nil && u.Username != "" {
+		return u.Username
+	}
+
+	slog.Warn("Couldn't determine current user.", "error", err)
+	if v := os.Getenv("USER"); v != "" {
+		// Linux
+		return v
+	}
+	if v := os.Getenv("USERNAME"); v != "" {
+		// Windows
+		return v
+	}
+	if v := os.Getuid(); v != -1 {
+		return strconv.Itoa(v)
+	}
+	return "unknown"
+}()
+
+func (s keyringTokenStore) ReadToken() (string, error) {
+	return keyring.Get(s.service, s.user)
+}
+
+func (s keyringTokenStore) WriteToken(token string) error {
+	return keyring.Set(s.service, s.user, token)
 }
