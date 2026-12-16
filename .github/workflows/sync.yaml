@@ -1,0 +1,103 @@
+name: inbox-at-home sync
+
+on:
+  workflow_call:
+    inputs:
+      path:
+        description: Path to YAML file containing Gmail filter definitions
+        required: false
+        type: string
+        default: filters.yaml
+      config-path:
+        description: Path to YAML config file (OAuth settings, CLI options, etc.)
+        required: false
+        type: string
+        default: config.yaml
+    secrets:
+      GMAIL_OAUTH_TOKEN:
+        required: true
+      GMAIL_CLIENT_ID:
+        description: Optional custom Google Cloud OAuth client ID
+        required: false
+      GMAIL_CLIENT_SECRET:
+        description: Optional custom Google Cloud OAuth client secret
+        required: false
+      SECRET_ADMIN_TOKEN:
+        description: Optional PAT or GitHub App token with Secrets write access for token rotation
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Prepare config
+        shell: bash
+        env:
+          CONFIG_PATH: ${{ inputs.config-path }}
+          GMAIL_OAUTH_TOKEN: ${{ secrets.GMAIL_OAUTH_TOKEN }}
+          GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
+          GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
+        run: |
+          WORK_CFG="$(mktemp --suffix=.yaml)"
+          chmod 600 "${WORK_CFG}"
+
+          if [[ -f "${CONFIG_PATH}" ]]; then
+            cp "${CONFIG_PATH}" "${WORK_CFG}"
+          else
+            printf '{}\n' > "${WORK_CFG}"
+          fi
+
+          python3 - <<'PY'
+          import os, yaml
+
+          work_path = os.environ["WORK_CFG"]
+          with open(work_path, "r", encoding="utf-8") as f:
+              data = yaml.safe_load(f) or {}
+
+          data["oauth_token"] = os.environ["GMAIL_OAUTH_TOKEN"]
+          if os.environ.get("GMAIL_CLIENT_ID"):
+              data["client_id"] = os.environ["GMAIL_CLIENT_ID"]
+          if os.environ.get("GMAIL_CLIENT_SECRET"):
+              data["client_secret"] = os.environ["GMAIL_CLIENT_SECRET"]
+
+          with open(work_path, "w", encoding="utf-8") as f:
+              yaml.safe_dump(data, f, sort_keys=False)
+          PY
+
+          echo "CONFIG_PATH=${WORK_CFG}" >> "$GITHUB_ENV"
+
+      - name: sync
+        shell: bash
+        run: |
+          inbox-at-home --config "${{ env.CONFIG_PATH }}" sync "${{ inputs.path }}"
+
+      - name: Maybe persist refreshed OAuth token
+        if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.SECRET_ADMIN_TOKEN }}
+          INITIAL_TOKEN: ${{ secrets.GMAIL_OAUTH_TOKEN }}
+        run: |
+          if [[ -z "${CONFIG_PATH:-}" || ! -f "${CONFIG_PATH}" ]]; then
+            exit 0
+          fi
+
+          UPDATED_TOKEN="$(python3 - <<'PY'
+          import os, yaml
+          with open(os.environ["CONFIG_PATH"], "r", encoding="utf-8") as f:
+              data = yaml.safe_load(f) or {}
+          print(data.get("oauth_token"), end="")
+          PY
+          )"
+
+          if [[ -n "${UPDATED_TOKEN}" && "${UPDATED_TOKEN}" != "${INITIAL_TOKEN}" && -n "${GH_TOKEN:-}" ]; then
+            printf '%s' "${UPDATED_TOKEN}" | \
+              gh secret set GMAIL_OAUTH_TOKEN --repo "${GITHUB_REPOSITORY}"
+          fi
+
+          rm -f "${CONFIG_PATH}"
