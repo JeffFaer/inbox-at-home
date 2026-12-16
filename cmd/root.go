@@ -13,8 +13,8 @@ import (
 	"github.com/adrg/xdg"
 	console "github.com/phsym/console-slog"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 	slogctx "github.com/veqryn/slog-context"
+	yaml "go.yaml.in/yaml/v3"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 )
@@ -37,11 +37,11 @@ var (
 		Use:   "inbox-at-home",
 		Short: "A tool to help manage your Gmail filters in a somewhat convoluted manner.",
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
-			c, err := setupConfig()
+			var err error
+			config, err = readConfig()
 			if err != nil {
 				return err
 			}
-			cfg = c
 
 			setupLogging(cmd)
 
@@ -50,29 +50,32 @@ var (
 	}
 
 	configFile string
-	cfg        config
+	config     Config
 )
 
-type config struct {
-	ClientID     string `mapstructure:"client_id"`
-	ClientSecret string `mapstructure:"client_secret"`
+type Config struct {
+	ClientID     string `yaml:"client_id"`
+	ClientSecret string `yaml:"client_secret"`
 }
 
-func setupConfig() (config, error) {
-	viper := viper.New()
-	viper.SetConfigType("yaml")
-	viper.SetConfigFile(configFile)
+var defaultConfig = Config{
+	ClientID:     defaultClientID,
+	ClientSecret: defaultClientSecret,
+}
 
-	if err := viper.ReadInConfig(); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return config{}, err
+func readConfig() (Config, error) {
+	f, err := os.Open(configFile)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return defaultConfig, nil
+		}
+		return Config{}, err
 	}
+	defer f.Close()
 
-	ret := config{
-		ClientID:     defaultClientID,
-		ClientSecret: defaultClientSecret,
-	}
-	if err := viper.Unmarshal(&ret); err != nil {
-		return config{}, err
+	ret := defaultConfig
+	if err := yaml.NewDecoder(f).Decode(&ret); err != nil {
+		return Config{}, err
 	}
 
 	return ret, nil
@@ -90,7 +93,7 @@ func setupLogging(cmd *cobra.Command) {
 	cmd.SetContext(ctx)
 }
 
-func oauth2Config(cfg config) *oauth2.Config {
+func oauth2Config(cfg Config) *oauth2.Config {
 	return &oauth2.Config{
 		ClientID:     cfg.ClientID,
 		Scopes:       gmail.Scopes,
@@ -104,7 +107,7 @@ func init() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	rootCmd.PersistentFlags().StringVar(&configFile, "config", filepath.Join(dir, "inbox-at-home", "config.yaml"), "Config file.")
+	rootCmd.PersistentFlags().StringVar(&configFile, "config", filepath.Join(dir, "inbox-at-home", "config.yaml"), "Path to the config file.")
 }
 
 func Execute(ctx context.Context) error {

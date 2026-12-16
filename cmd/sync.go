@@ -28,7 +28,7 @@ var sync = &cobra.Command{
 		}
 		filters := bucket.Flatten(buckets)
 
-		src := gmail.ReadOrCreateToken(cmd.Context(), oauth2Config(cfg), nil)
+		src := gmail.ReadOrCreateToken(cmd.Context(), oauth2Config(config), nil)
 		svc, err := gmail.NewService(cmd.Context(), src)
 		if err != nil {
 			return fmt.Errorf("could not create Gmail service: %w", err)
