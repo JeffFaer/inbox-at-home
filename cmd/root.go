@@ -19,6 +19,7 @@ import (
 	yaml "go.yaml.in/yaml/v3"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
+	"tailscale.com/atomicfile"
 )
 
 // https://developers.google.com/identity/protocols/oauth2#installed
@@ -119,16 +120,12 @@ func writeConfig(config Config) error {
 		return fmt.Errorf("could not create directory for config file: %w", err)
 	}
 
-	f, err := os.OpenFile(configFile, os.O_CREATE|os.O_WRONLY, 0600)
+	data, err := yaml.Marshal(cfg)
 	if err != nil {
 		return err
 	}
-	defer f.Close()
 
-	if err := yaml.NewEncoder(f).Encode(cfg); err != nil {
-		return err
-	}
-	return nil
+	return atomicfile.WriteFile(configFile, data, 0600)
 }
 
 func setupLogging(cmd *cobra.Command) {
