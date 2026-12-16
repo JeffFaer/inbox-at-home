@@ -124,7 +124,7 @@ jobs:
           PY
           )"
 
-          if [[ -n "${UPDATED_TOKEN}" && "${UPDATED_TOKEN}" != "${INITIAL_TOKEN}" && -n "${GH_TOKEN:-}" ]; then
+          if [[ -n "${UPDATED_TOKEN}" && "${UPDATED_TOKEN}" != "${INITIAL_TOKEN}" && -n "${GH_TOKEN:-}" ]]; then
             printf '%s' "${UPDATED_TOKEN}" | \
               gh secret set GMAIL_OAUTH_TOKEN --repo "${GITHUB_REPOSITORY}"
             echo "Updated OAuth token!"
