@@ -1,9 +1,14 @@
 package main
 
 import (
-	"fmt"
+	"context"
+	"log"
+
+	"github.com/JeffFaer/inbox-at-home/cmd"
 )
 
 func main() {
-	fmt.Println("vim-go")
+	if err := cmd.Execute(context.Background()); err != nil {
+		log.Fatal(err)
+	}
 }

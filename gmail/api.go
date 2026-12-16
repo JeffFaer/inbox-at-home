@@ -6,6 +6,12 @@ import (
 	gmail "google.golang.org/api/gmail/v1"
 )
 
+var Scopes = []string{
+	gmail.GmailSettingsFiltersScope,
+	gmail.GmailLabelsReadonlyScope,
+	gmail.GmailLabelsCreateScope,
+}
+
 type gmailService interface {
 	ListFilters(ctx context.Context, userID string) ([]*gmail.Filter, error)
 	CreateFilter(ctx context.Context, userID string, f *gmail.Filter) error

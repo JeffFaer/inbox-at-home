@@ -8,16 +8,23 @@ import (
 	"strings"
 
 	"github.com/JeffFaer/inbox-at-home/bucket"
+	slogctx "github.com/veqryn/slog-context"
 	gmail "google.golang.org/api/gmail/v1"
 )
 
+func Sync(ctx context.Context, svc *gmail.Service, fs []bucket.Filter) error {
+	return syncFilters(ctx, realGmailService{svc}, fs)
+}
+
 func syncFilters(ctx context.Context, svc gmailService, fs []bucket.Filter) error {
+	slog.InfoContext(ctx, "Checking labels...")
 	labelLookup, err := fetchOrCreateLabels(ctx, svc, fs)
 	if err != nil {
 		return fmt.Errorf("unable to fetch or create labels: %w", err)
 	}
 	filters := convertFilters(fs, labelLookup)
 
+	slog.InfoContext(ctx, "Checking filters...")
 	existing, err := svc.ListFilters(ctx, "me")
 	if err != nil {
 		return err
@@ -29,7 +36,8 @@ func syncFilters(ctx context.Context, svc gmailService, fs []bucket.Filter) erro
 		return nil
 	}
 	slog.InfoContext(ctx, "Syncing filters.", "actions", len(actions))
-	for _, a := range actions {
+	for i, a := range actions {
+		ctx := slogctx.Prepend(ctx, "action", i+1)
 		if err := a.execute(ctx, svc, "me"); err != nil {
 			return err
 		}
