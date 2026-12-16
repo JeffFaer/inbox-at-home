@@ -56,6 +56,7 @@ var (
 type Config struct {
 	ClientID     string `yaml:"client_id"`
 	ClientSecret string `yaml:"client_secret"`
+	OauthToken   string `yaml:"token"`
 }
 
 var defaultConfig = Config{

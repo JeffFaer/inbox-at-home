@@ -28,7 +28,11 @@ var sync = &cobra.Command{
 		}
 		filters := bucket.Flatten(buckets)
 
-		src := gmail.ReadOrCreateToken(cmd.Context(), oauth2Config(config), nil)
+		var store gmail.TokenStore
+		if config.OauthToken != "" {
+			store = &configTokenStore{config}
+		}
+		src := gmail.ReadOrCreateToken(cmd.Context(), oauth2Config(config), store)
 		svc, err := gmail.NewService(cmd.Context(), src)
 		if err != nil {
 			return fmt.Errorf("could not create Gmail service: %w", err)
@@ -40,4 +44,16 @@ var sync = &cobra.Command{
 
 func init() {
 	rootCmd.AddCommand(sync)
+}
+
+type configTokenStore struct {
+	config Config
+}
+
+func (s *configTokenStore) ReadToken() (string, error) {
+	return s.config.OauthToken, nil
+}
+
+func (s *configTokenStore) WriteToken(token string) error {
+   return fmt.Errorf("TODO")
 }
