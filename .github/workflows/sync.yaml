@@ -13,6 +13,11 @@ on:
         required: false
         type: string
         default: config.yaml
+      version:
+        description: Release tag to download from JeffFaer/inbox-at-home (e.g. v0.1.0), or "latest"
+        required: false
+        type: string
+        default: latest
     secrets:
       GMAIL_OAUTH_TOKEN:
         required: true
@@ -70,6 +75,30 @@ jobs:
           PY
 
           echo "CONFIG_PATH=${WORK_CFG}" >> "$GITHUB_ENV"
+
+      - name: Install inbox-at-home binary
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          BIN_DIR="${RUNNER_TEMP}/inbox-at-home-bin"
+          mkdir -p "${BIN_DIR}"
+
+          if [[ "${VERSION}" == "latest" ]]; then
+            gh release download \
+              --repo JeffFaer/inbox-at-home \
+              --pattern "inbox-at-home" \
+              --dir "${BIN_DIR}"
+          else
+            gh release download "${VERSION}" \
+              --repo JeffFaer/inbox-at-home \
+              --pattern "inbox-at-home" \
+              --dir "${BIN_DIR}"
+          fi
+
+          chmod +x "${BIN_DIR}/inbox-at-home"
+          echo "${BIN_DIR}" >> "$GITHUB_PATH"
 
       - name: sync
         shell: bash
