@@ -41,7 +41,7 @@ I could misuse Gmail into giving me the sort of behavior I was looking for.
   $ inbox-at-home sync filters.yaml
   ```
 3. ???
-4. Profit!
+4. Profit!  
    <img width="257" height="208" alt="image" src="https://github.com/user-attachments/assets/762ce8ac-c82e-48eb-a195-a5729671b0bc" />
 
 ## Implementation Details
