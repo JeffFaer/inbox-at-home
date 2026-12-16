@@ -64,7 +64,7 @@ jobs:
           with open(work_path, "r", encoding="utf-8") as f:
               data = yaml.safe_load(f) or {}
 
-          data["oauth_token"] = os.environ["GMAIL_OAUTH_TOKEN"]
+          data["token"] = os.environ["GMAIL_OAUTH_TOKEN"]
           if os.environ.get("GMAIL_CLIENT_ID"):
               data["client_id"] = os.environ["GMAIL_CLIENT_ID"]
           if os.environ.get("GMAIL_CLIENT_SECRET"):
@@ -120,7 +120,7 @@ jobs:
           import os, yaml
           with open(os.environ["CONFIG_PATH"], "r", encoding="utf-8") as f:
               data = yaml.safe_load(f) or {}
-          print(data.get("oauth_token"), end="")
+          print(data.get("token"), end="")
           PY
           )"
 
