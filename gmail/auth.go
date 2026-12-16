@@ -29,40 +29,56 @@ func NewService(ctx context.Context, src oauth2.TokenSource) (*gmail.Service, er
 }
 
 func ReadOrCreateToken(ctx context.Context, config *oauth2.Config) oauth2.TokenSource {
-	return &indirectTokenSource{sync.OnceValue(func() oauth2.TokenSource {
+	return &indirectTokenSource{sync.OnceValue(func() tokenSource {
 		tok, err := readToken()
-		if err != nil {
-			if !errors.Is(err, keyring.ErrNotFound) {
+		if err != nil || tok.ClientID != config.ClientID {
+			if err != nil && !errors.Is(err, keyring.ErrNotFound) {
 				slog.WarnContext(ctx, "Unable to read oauth token. Will try to create a new one.", "error", err)
 			}
 			// Note: We're not allowing this token to be refreshed. I find it hard to believe this CLI will run for over an hour.
 			return &savingTokenSource{src: &memoizingTokenSource{src: webTokenSource{ctx, config}}}
 		}
-		return &savingTokenSource{last: tok, src: config.TokenSource(ctx, tok)}
+		return &savingTokenSource{last: &tok, src: &annotatingTokenSource{config.TokenSource(ctx, tok.Token), tok.ClientID}}
 	})}
 }
 
+type authToken struct {
+	ClientID string `json:"client_id"`
+	Token    *oauth2.Token
+}
+
+type tokenSource interface {
+	Token() (authToken, error)
+}
+
 type indirectTokenSource struct {
-	f func() oauth2.TokenSource
+	f func() tokenSource
 }
 
 func (s *indirectTokenSource) Token() (*oauth2.Token, error) {
-	return s.f().Token()
-}
-
-func readToken() (*oauth2.Token, error) {
-	raw, err := keyring.Get(keyringService, keyringUser)
+	tok, err := s.f().Token()
 	if err != nil {
 		return nil, err
 	}
-	tok := new(oauth2.Token)
-	if err := json.Unmarshal([]byte(raw), tok); err != nil {
-		return nil, err
+	return tok.Token, nil
+}
+
+func readToken() (authToken, error) {
+	raw, err := keyring.Get(keyringService, keyringUser)
+	if err != nil {
+		return authToken{}, err
+	}
+	var tok authToken
+	if err := json.Unmarshal([]byte(raw), &tok); err != nil {
+		return authToken{}, err
+	}
+	if tok == (authToken{}) || *tok.Token == (oauth2.Token{}) {
+		return authToken{}, fmt.Errorf("keyring contained valid JSON, but no token")
 	}
 	return tok, nil
 }
 
-func saveToken(token *oauth2.Token) error {
+func saveToken(token authToken) error {
 	b, err := json.Marshal(token)
 	if err != nil {
 		return err
@@ -98,12 +114,12 @@ type webTokenSource struct {
 	config *oauth2.Config
 }
 
-func (s webTokenSource) Token() (*oauth2.Token, error) {
+func (s webTokenSource) Token() (authToken, error) {
 	ctx := s.ctx
 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		return nil, fmt.Errorf("failed to listen: %w", err)
+		return authToken{}, fmt.Errorf("failed to listen: %w", err)
 	}
 	defer listener.Close()
 
@@ -185,12 +201,16 @@ func (s webTokenSource) Token() (*oauth2.Token, error) {
 
 	select {
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return authToken{}, ctx.Err()
 	case res := <-ch:
 		if err := res.err; err != nil {
-			return nil, err
+			return authToken{}, err
 		}
-		return redirectCfg.Exchange(ctx, res.code, oauth2.VerifierOption(verifier))
+		tok, err := redirectCfg.Exchange(ctx, res.code, oauth2.VerifierOption(verifier))
+		if err != nil {
+			return authToken{}, err
+		}
+		return authToken{s.config.ClientID, tok}, nil
 	}
 }
 
@@ -201,14 +221,14 @@ func generateRandomForURL(c int) string {
 }
 
 type memoizingTokenSource struct {
-	src oauth2.TokenSource
+	src tokenSource
 
 	done atomic.Bool
 	m    sync.Mutex
-	tok  *oauth2.Token
+	tok  authToken
 }
 
-func (s *memoizingTokenSource) Token() (*oauth2.Token, error) {
+func (s *memoizingTokenSource) Token() (authToken, error) {
 	if s.done.Load() {
 		return s.tok, nil
 	}
@@ -230,14 +250,27 @@ func (s *memoizingTokenSource) Token() (*oauth2.Token, error) {
 	return ret, nil
 }
 
-type savingTokenSource struct {
-	src oauth2.TokenSource
-
-	m    sync.Mutex
-	last *oauth2.Token
+type annotatingTokenSource struct {
+	src      oauth2.TokenSource
+	clientID string
 }
 
-func (s *savingTokenSource) Token() (*oauth2.Token, error) {
+func (s *annotatingTokenSource) Token() (authToken, error) {
+	tok, err := s.src.Token()
+	if err != nil {
+		return authToken{}, err
+	}
+	return authToken{s.clientID, tok}, nil
+}
+
+type savingTokenSource struct {
+	src tokenSource
+
+	m    sync.Mutex
+	last *authToken
+}
+
+func (s *savingTokenSource) Token() (authToken, error) {
 	ret, err := s.src.Token()
 	if err != nil {
 		return ret, err
@@ -245,11 +278,11 @@ func (s *savingTokenSource) Token() (*oauth2.Token, error) {
 
 	s.m.Lock()
 	defer s.m.Unlock()
-	if s.last == nil || s.last.Expiry != ret.Expiry {
+	if s.last == nil || s.last.Token.Expiry != ret.Token.Expiry {
 		if s.last != nil {
 			slog.Info("Token refreshed.")
 		}
-		s.last = ret
+		s.last = &ret
 		if err := saveToken(ret); err != nil {
 			slog.Warn("Could not save token.", "error", err)
 		}
