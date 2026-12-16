@@ -36,6 +36,11 @@ I could misuse Gmail into giving me the sort of behavior I was looking for.
   logic applies all the way down with however many layers of sub-buckets you
   have.
 
+  Sub-buckets are in priority order. Emails that match both `inbox-at-home` and `tmux-vcs-sync` would end up in `inbox-at-home`'s bucket since it came first.
+
+  <img width="1488" height="1488" alt="image" src="https://github.com/user-attachments/assets/61843d81-9c0a-46a9-9d90-0133b9cee7fb" />
+
+
 2. Run the tool
   ```sh
   $ inbox-at-home sync filters.yaml
