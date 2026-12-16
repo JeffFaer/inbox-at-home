@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"log/slog"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/JeffFaer/inbox-at-home/gmail"
+	myyaml "github.com/JeffFaer/inbox-at-home/yaml"
 	"github.com/adrg/xdg"
 	console "github.com/phsym/console-slog"
 	"github.com/spf13/cobra"
@@ -57,6 +59,8 @@ type Config struct {
 	ClientID     string `yaml:"client_id"`
 	ClientSecret string `yaml:"client_secret"`
 	OauthToken   string `yaml:"token"`
+
+	raw *yaml.Node `yaml:"-"`
 }
 
 var defaultConfig = Config{
@@ -75,11 +79,56 @@ func readConfig() (Config, error) {
 	defer f.Close()
 
 	ret := defaultConfig
-	if err := yaml.NewDecoder(f).Decode(&ret); err != nil {
+	ret.raw = new(yaml.Node)
+	if err := myyaml.Decode(f, ret.raw, &ret); err != nil {
 		return Config{}, err
 	}
 
 	return ret, nil
+}
+
+func writeConfig(config Config) error {
+	if config.raw == nil {
+		// Default config. Nothing to persist.
+		return nil
+	}
+
+	original := defaultConfig
+	if err := config.raw.Decode(&original); err != nil {
+		return fmt.Errorf("could not decode original YAML content. How is this even possible?")
+	}
+	current := config
+	current.raw = nil
+
+	if original == current {
+		// Nothing updated. Nothing to persist.
+		return nil
+	}
+
+	cfg, err := myyaml.Update(config.raw, current, defaultConfig)
+	if err != nil {
+		return fmt.Errorf("manipulating YAML: %w", err)
+	}
+
+	if cfg == nil {
+		slog.Warn("YAML manipulation found nothing to update even though original != current. How is this possible?", "original", original, "current", current)
+		return nil
+	}
+
+	if err := os.MkdirAll(filepath.Dir(configFile), 0600); err != nil {
+		return fmt.Errorf("could not create directory for config file: %w", err)
+	}
+
+	f, err := os.OpenFile(configFile, os.O_CREATE|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	if err := yaml.NewEncoder(f).Encode(cfg); err != nil {
+		return err
+	}
+	return nil
 }
 
 func setupLogging(cmd *cobra.Command) {

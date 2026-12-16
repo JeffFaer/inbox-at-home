@@ -55,5 +55,6 @@ func (s *configTokenStore) ReadToken() (string, error) {
 }
 
 func (s *configTokenStore) WriteToken(token string) error {
-   return fmt.Errorf("TODO")
+	s.config.OauthToken = token
+	return writeConfig(s.config)
 }
