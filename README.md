@@ -40,8 +40,7 @@ I could misuse Gmail into giving me the sort of behavior I was looking for.
   `tmux-vcs-sync` would end up in the `inbox-at-home` bucket since it has high
   priority.
 
-  <img width="1488" height="1488" alt="image" src="https://github.com/user-attachments/assets/61843d81-9c0a-46a9-9d90-0133b9cee7fb" />
-
+  <img width="2448" height="1488" alt="image" src="https://github.com/user-attachments/assets/c973f97c-5b87-4fc7-8517-f6fc541cad2c" />
 
 2. Run the tool
   ```sh
