@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"slices"
+	"maps"
 	"strings"
 
 	"github.com/JeffFaer/inbox-at-home/bucket"
@@ -177,9 +177,21 @@ func equivalentAction(a, b *gmail.FilterAction) bool {
 	return a != nil && b != nil &&
 		// keep-sorted start
 		a.Forward == b.Forward &&
-		slices.Equal(a.AddLabelIds, b.AddLabelIds) &&
-		slices.Equal(a.RemoveLabelIds, b.RemoveLabelIds)
+		setEqual(a.AddLabelIds, b.AddLabelIds) &&
+		setEqual(a.RemoveLabelIds, b.RemoveLabelIds)
 	// keep-sorted end
+}
+
+func setEqual[T comparable](a, b []T) bool {
+	x := make(map[T]struct{}, len(a))
+	y := make(map[T]struct{}, len(b))
+	for _, v := range a {
+		x[v] = struct{}{}
+	}
+	for _, v := range b {
+		y[v] = struct{}{}
+	}
+	return maps.Equal(x, y)
 }
 
 func equivalentCriteria(a, b *gmail.FilterCriteria) bool {
