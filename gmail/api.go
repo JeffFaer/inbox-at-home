@@ -12,6 +12,36 @@ var Scopes = []string{
 	gmail.GmailLabelsCreateScope,
 }
 
+type systemLabelID string
+
+const (
+	inboxLabelID      systemLabelID = "INBOX"
+	unreadLabelID                   = "UNREAD"
+	starredLabelID                  = "STARRED"
+	importantLabelID                = "IMPORTANT"
+	trashLabelID                    = "TRASH"
+	spamLabelID                     = "SPAM"
+	personalLabelID                 = "CATEGORY_PERSONAL"
+	socialLabelID                   = "CATEGORY_SOCIAL"
+	promotionsLabelID               = "CATEGORY_PROMOTIONS"
+	updatesLabelID                  = "CATEGORY_UPDATES"
+	forumsLabelID                   = "CATEGORY_FORUMS"
+)
+
+var systemLabelIDs = map[systemLabelID]bool{
+	inboxLabelID:      true,
+	unreadLabelID:     true,
+	starredLabelID:    true,
+	importantLabelID:  true,
+	trashLabelID:      true,
+	spamLabelID:       true,
+	personalLabelID:   true,
+	socialLabelID:     true,
+	promotionsLabelID: true,
+	updatesLabelID:    true,
+	forumsLabelID:     true,
+}
+
 type gmailService interface {
 	ListFilters(ctx context.Context, userID string) ([]*gmail.Filter, error)
 	CreateFilter(ctx context.Context, userID string, f *gmail.Filter) error

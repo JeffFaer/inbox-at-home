@@ -11,12 +11,19 @@ import (
 
 type Bucket struct {
 	Name, Query string
+	Actions     Actions
 	Buckets     []Bucket
+}
+
+type Actions struct {
+	MarkAsRead bool `yaml:"mark-as-read"`
+	Archive    bool
 }
 
 type Filter struct {
 	LabelName string
 	Query     string
+	Actions   Actions
 }
 
 func Flatten(buckets []Bucket) []Filter {
@@ -53,6 +60,7 @@ func flatten(parent string, bucket Bucket) (filterAndDeps, []filterAndDeps) {
 		baseFilter.Query = "(" + baseFilter.Query + ")"
 	}
 	if len(bucket.Buckets) == 0 {
+		baseFilter.Actions = bucket.Actions
 		return baseFilter, nil
 	}
 
@@ -79,6 +87,7 @@ func flatten(parent string, bucket Bucket) (filterAndDeps, []filterAndDeps) {
 		Filter: Filter{
 			LabelName: name,
 			Query:     "label:" + baseFilter.LabelName + childNegAgg,
+			Actions:   bucket.Actions,
 		},
 		deps: append([]string{baseFilter.LabelName}, childNegDepsAgg...),
 	}}, others...)

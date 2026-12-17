@@ -50,9 +50,7 @@ func fetchOrCreateLabels(ctx context.Context, svc gmailService, filters []bucket
 		return nil, fmt.Errorf("unable to list labels: %w", err)
 	}
 	for _, l := range labels {
-		if _, ok := labelNames[l.Name]; ok {
-			labelLookup.put(l)
-		}
+		labelLookup.put(l)
 	}
 
 	var creates []string
