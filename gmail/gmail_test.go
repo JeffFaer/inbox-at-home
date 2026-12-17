@@ -76,9 +76,9 @@ func TestSync(t *testing.T) {
 			},
 			want: []*gmail.Filter{
 				filterBuilder{id: "filter1"}.build(),
-				filterBuilder{id: "autoid#0", label: "filter3"}.build(),
-				mark(filterBuilder{id: "autoid#1", query: "subject:filter4", label: "filter4"}.build()),
-				mark(filterBuilder{id: "autoid#2", query: "subject:filter5", label: "filter5"}.build()),
+				filterBuilder{id: "filter3", label: "filter3"}.build(),
+				mark(filterBuilder{id: "autoid#0", query: "subject:filter4", label: "filter4"}.build()),
+				mark(filterBuilder{id: "autoid#1", query: "subject:filter5", label: "filter5"}.build()),
 			},
 		},
 		{
