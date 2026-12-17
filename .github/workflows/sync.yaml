@@ -82,23 +82,47 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
         run: |
+          set -euo pipefail
+
+          case "${RUNNER_OS}" in
+            Linux) goos="linux" ;;
+            macOS) goos="darwin" ;;
+            *)
+              echo "Unsupported RUNNER_OS: ${RUNNER_OS}" >&2
+              exit 1
+              ;;
+          esac
+
+          case "${RUNNER_ARCH}" in
+            X64) goarch="amd64" ;;
+            ARM64) goarch="arm64" ;;
+            *)
+              echo "Unsupported RUNNER_ARCH: ${RUNNER_ARCH}" >&2
+              exit 1
+              ;;
+          esac
+
+          asset_name="inbox-at-home_${goos}_${goarch}"
           BIN_DIR="${RUNNER_TEMP}/inbox-at-home-bin"
           mkdir -p "${BIN_DIR}"
 
-          if [[ "${VERSION}" == "latest" ]]; then
+          if [[ -z "${RELEASE_TAG}" || "${RELEASE_TAG}" == "latest" ]]; then
             gh release download \
-              --repo JeffFaer/inbox-at-home \
-              --pattern "inbox-at-home" \
-              --dir "${BIN_DIR}"
+              --repo "JeffFaer/inbox-at-home" \
+              --pattern "${asset_name}" \
+              --dir "${BIN_DIR}" \
+              --clobber
           else
-            gh release download "${VERSION}" \
-              --repo JeffFaer/inbox-at-home \
-              --pattern "inbox-at-home" \
-              --dir "${BIN_DIR}"
+            gh release download "${RELEASE_TAG}" \
+              --repo "JeffFaer/inbox-at-home" \
+              --pattern "${asset_name}" \
+              --dir "${BIN_DIR}" \
+              --clobber
           fi
 
+          mv "${BIN_DIR}/${asset_name}" "${BIN_DIR}/inbox-at-home"
           chmod +x "${BIN_DIR}/inbox-at-home"
-          echo "${BIN_DIR}" >> "$GITHUB_PATH"
+          echo "${BIN_DIR}" >> "${GITHUB_PATH}"
 
       - name: sync
         shell: bash
