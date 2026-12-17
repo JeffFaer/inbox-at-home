@@ -93,9 +93,12 @@ func calculateDelta(labelLookup *labelLookup, existing []*gmail.Filter, inboxFil
 		return creates
 	}
 
-	deletes := make([]apiAction, len(existing))
-	var others []apiAction
-	for i, f := range existing {
+	var deletes []apiAction
+	for _, f := range existing {
+		if !marked(f) {
+			continue
+		}
+
 		labelID := firstRelevantLabelID(f)
 		labelName := f.Id
 		if labelID != "" {
@@ -103,15 +106,10 @@ func calculateDelta(labelLookup *labelLookup, existing []*gmail.Filter, inboxFil
 				labelName = n
 			}
 		}
-		deletes[i] = delete{labelName: labelName, id: f.Id}
-		if !marked(f) {
-			f.Id = ""
-			others = append(others, create{labelName: labelName, f: f})
-		}
+		deletes = append(deletes, delete{labelName: labelName, id: f.Id})
 	}
 
 	ret := deletes
-	ret = append(ret, others...)
 	ret = append(ret, creates...)
 	return ret
 }
