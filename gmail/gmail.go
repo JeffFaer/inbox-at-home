@@ -49,14 +49,21 @@ func syncFilters(ctx context.Context, svc gmailService, fs []bucket.Filter) erro
 func convertFilters(filters []bucket.Filter, ll *labelLookup) []*gmail.Filter {
 	ret := make([]*gmail.Filter, len(filters))
 	for i, f := range filters {
-		ret[i] = mark(&gmail.Filter{
+		gf := &gmail.Filter{
 			Criteria: &gmail.FilterCriteria{
 				Query: f.Query,
 			},
 			Action: &gmail.FilterAction{
 				AddLabelIds: []string{ll.id(f.LabelName)},
 			},
-		})
+		}
+		if f.Actions.Archive {
+			gf.Action.RemoveLabelIds = append(gf.Action.RemoveLabelIds, string(inboxLabelID))
+		}
+		if f.Actions.MarkAsRead {
+			gf.Action.RemoveLabelIds = append(gf.Action.RemoveLabelIds, string(unreadLabelID))
+		}
+		ret[i] = mark(gf)
 	}
 	return ret
 }
@@ -89,12 +96,7 @@ func calculateDelta(labelLookup *labelLookup, existing []*gmail.Filter, inboxFil
 	deletes := make([]apiAction, len(existing))
 	var others []apiAction
 	for i, f := range existing {
-		var labelID string
-		if f.Action != nil && len(f.Action.AddLabelIds) > 0 {
-			labelID = f.Action.AddLabelIds[0]
-		} else if f.Action != nil && len(f.Action.RemoveLabelIds) > 0 {
-			labelID = f.Action.RemoveLabelIds[0]
-		}
+		labelID := firstRelevantLabelID(f)
 		labelName := f.Id
 		if labelID != "" {
 			if n := labelLookup.name(labelID); n != "" {
@@ -112,6 +114,24 @@ func calculateDelta(labelLookup *labelLookup, existing []*gmail.Filter, inboxFil
 	ret = append(ret, others...)
 	ret = append(ret, creates...)
 	return ret
+}
+
+func firstRelevantLabelID(f *gmail.Filter) string {
+	if f.Action == nil {
+		return ""
+	}
+
+	for _, id := range f.Action.AddLabelIds {
+		if !systemLabelIDs[systemLabelID(id)] {
+			return id
+		}
+	}
+	for _, id := range f.Action.RemoveLabelIds {
+		if !systemLabelIDs[systemLabelID(id)] {
+			return id
+		}
+	}
+	return ""
 }
 
 var (

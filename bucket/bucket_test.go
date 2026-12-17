@@ -58,11 +58,17 @@ func TestFlatten(t *testing.T) {
 			buckets: []Bucket{{
 				Name:  "GitHub",
 				Query: "from:github.com",
+				Actions: Actions{
+					MarkAsRead: true,
+				},
 			}},
 			want: []Filter{
 				{
 					LabelName: "GitHub",
 					Query:     "from:github.com",
+					Actions: Actions{
+						MarkAsRead: true,
+					},
 				},
 			},
 		},
@@ -71,6 +77,9 @@ func TestFlatten(t *testing.T) {
 			buckets: []Bucket{{
 				Name:  "GitHub",
 				Query: "from:github.com",
+				Actions: Actions{
+					MarkAsRead: true,
+				},
 				Buckets: []Bucket{
 					{
 						Name:  "inbox-at-home",
@@ -98,6 +107,9 @@ func TestFlatten(t *testing.T) {
 				{
 					LabelName: "GitHub",
 					Query:     "label:zzz/inbox-at-home/GitHub -label:GitHub/inbox-at-home -label:GitHub/tmux-vcs-sync",
+					Actions: Actions{
+						MarkAsRead: true,
+					},
 				},
 			},
 		},
@@ -119,6 +131,9 @@ func TestFlatten(t *testing.T) {
 								Name:  "Discussions",
 								Query: "subject:Discussion",
 							},
+						},
+						Actions: Actions{
+							MarkAsRead: true,
 						},
 					},
 					{
@@ -155,6 +170,9 @@ func TestFlatten(t *testing.T) {
 				{
 					LabelName: "GitHub/inbox-at-home",
 					Query:     "label:zzz/inbox-at-home/GitHub/inbox-at-home -label:GitHub/inbox-at-home/PRs -label:GitHub/inbox-at-home/Discussions",
+					Actions: Actions{
+						MarkAsRead: true,
+					},
 				},
 			},
 		},
