@@ -6,12 +6,6 @@ import (
 	gmail "google.golang.org/api/gmail/v1"
 )
 
-var Scopes = []string{
-	gmail.GmailSettingsFiltersScope,
-	gmail.GmailLabelsReadonlyScope,
-	gmail.GmailLabelsCreateScope,
-}
-
 type systemLabelID string
 
 const (

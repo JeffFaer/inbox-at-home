@@ -9,13 +9,10 @@ import (
 	"time"
 
 	"github.com/JeffFaer/inbox-at-home/config"
-	"github.com/JeffFaer/inbox-at-home/gmail"
 	"github.com/adrg/xdg"
 	console "github.com/phsym/console-slog"
 	"github.com/spf13/cobra"
 	slogctx "github.com/veqryn/slog-context"
-	"golang.org/x/oauth2"
-	"golang.org/x/oauth2/google"
 )
 
 // https://developers.google.com/identity/protocols/oauth2#installed
@@ -66,15 +63,6 @@ func setupLogging(cmd *cobra.Command) {
 
 	ctx := slogctx.NewCtx(cmd.Context(), slog.Default())
 	cmd.SetContext(ctx)
-}
-
-func oauth2Config(cfg config.Config) *oauth2.Config {
-	return &oauth2.Config{
-		ClientID:     cfg.ClientID,
-		Scopes:       gmail.Scopes,
-		Endpoint:     google.Endpoint,
-		ClientSecret: cfg.ClientSecret,
-	}
 }
 
 func init() {
