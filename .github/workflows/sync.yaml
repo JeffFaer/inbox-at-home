@@ -106,14 +106,14 @@ jobs:
           BIN_DIR="${RUNNER_TEMP}/inbox-at-home-bin"
           mkdir -p "${BIN_DIR}"
 
-          if [[ -z "${RELEASE_TAG}" || "${RELEASE_TAG}" == "latest" ]]; then
+          if [[ -z "${VERSION:-}" || "${VERSION}" == "latest" ]]; then
             gh release download \
               --repo "JeffFaer/inbox-at-home" \
               --pattern "${asset_name}" \
               --dir "${BIN_DIR}" \
               --clobber
           else
-            gh release download "${RELEASE_TAG}" \
+            gh release download "${VERSION}" \
               --repo "JeffFaer/inbox-at-home" \
               --pattern "${asset_name}" \
               --dir "${BIN_DIR}" \
