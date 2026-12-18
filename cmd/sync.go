@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"os"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/JeffFaer/inbox-at-home/oauth"
 	"github.com/spf13/cobra"
 	yaml "go.yaml.in/yaml/v3"
+	"golang.org/x/oauth2"
 )
 
 var sync = &cobra.Command{
@@ -31,21 +33,24 @@ var sync = &cobra.Command{
 		}
 		filters := bucket.Flatten(buckets)
 
-		var store oauth.TokenStore
-		if cfg.OAuthToken != "" {
-			store = oauth.SerializingTokenStore{Delegate: &configTokenStore{cfg}}
-		} else {
-			store = oauth.NewKeyringTokenStore("gmail")
-		}
-		oauthConfig := gmail.OAuthConfig(cfg)
-		src := oauth.ReadOrCreateToken(ctx, oauthConfig, store, oauth.NewWebTokenSource(ctx, oauthConfig))
-		svc, err := gmail.NewService(ctx, src)
+		svc, err := gmail.NewService(ctx, gmailTokenSource(ctx, cfg))
 		if err != nil {
 			return fmt.Errorf("could not create Gmail service: %w", err)
 		}
 
 		return gmail.Sync(ctx, svc, filters)
 	},
+}
+
+func gmailTokenSource(ctx context.Context, cfg config.Config) oauth2.TokenSource {
+	var store oauth.TokenStore
+	if cfg.OAuthToken != "" {
+		store = oauth.SerializingTokenStore{Delegate: &configTokenStore{cfg}}
+	} else {
+		store = oauth.NewKeyringTokenStore("gmail")
+	}
+	oauthConfig := gmail.OAuthConfig(cfg)
+	return oauth.ReadOrCreateToken(ctx, oauthConfig, store, oauth.NewWebTokenSource(ctx, oauthConfig))
 }
 
 func init() {
