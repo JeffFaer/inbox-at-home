@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/JeffFaer/inbox-at-home/bucket"
+	"github.com/JeffFaer/inbox-at-home/config"
 	"github.com/JeffFaer/inbox-at-home/gmail"
 	"github.com/spf13/cobra"
 	yaml "go.yaml.in/yaml/v3"
@@ -29,10 +30,10 @@ var sync = &cobra.Command{
 		filters := bucket.Flatten(buckets)
 
 		var store gmail.TokenStore
-		if config.OauthToken != "" {
-			store = &configTokenStore{config}
+		if cfg.OAuthToken != "" {
+			store = &configTokenStore{cfg}
 		}
-		src := gmail.ReadOrCreateToken(cmd.Context(), oauth2Config(config), store)
+		src := gmail.ReadOrCreateToken(cmd.Context(), oauth2Config(cfg), store)
 		svc, err := gmail.NewService(cmd.Context(), src)
 		if err != nil {
 			return fmt.Errorf("could not create Gmail service: %w", err)
@@ -47,14 +48,14 @@ func init() {
 }
 
 type configTokenStore struct {
-	config Config
+	config config.Config
 }
 
-func (s *configTokenStore) ReadToken() (string, error) {
-	return s.config.OauthToken, nil
+func (ts *configTokenStore) ReadToken() (string, error) {
+	return ts.config.OAuthToken, nil
 }
 
-func (s *configTokenStore) WriteToken(token string) error {
-	s.config.OauthToken = token
-	return writeConfig(s.config)
+func (ts *configTokenStore) WriteToken(token string) error {
+	ts.config.OAuthToken = token
+	return config.Write(configFile, defaultConfig, ts.config)
 }
