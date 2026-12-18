@@ -27,8 +27,8 @@ on:
       GMAIL_CLIENT_SECRET:
         description: Optional custom Google Cloud OAuth client secret
         required: false
-      SECRET_ADMIN_TOKEN:
-        description: Optional PAT or GitHub App token with Secrets write access for token rotation
+      GH_REFRESH_TOKEN:
+        description: Optional GitHub refresh token with Secrets write access for token rotation
         required: false
 
 permissions:
@@ -133,12 +133,16 @@ jobs:
         if: always()
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.SECRET_ADMIN_TOKEN }}
+          CLIENT_ID: Iv23livWszuwQuBsoF76
+          GH_REFRESH_TOKEN: ${{ secrets.GH_REFRESH_TOKEN }}
           INITIAL_TOKEN: ${{ secrets.GMAIL_OAUTH_TOKEN }}
         run: |
           if [[ -z "${CONFIG_PATH:-}" || ! -f "${CONFIG_PATH}" ]]; then
             exit 0
           fi
+
+          trap 'rm -f "${CONFIG_PATH}"' EXIT
+
 
           UPDATED_TOKEN="$(python3 - <<'PY'
           import os, yaml
@@ -148,10 +152,38 @@ jobs:
           PY
           )"
 
-          if [[ -n "${UPDATED_TOKEN}" && "${UPDATED_TOKEN}" != "${INITIAL_TOKEN}" && -n "${GH_TOKEN:-}" ]]; then
-            printf '%s' "${UPDATED_TOKEN}" | \
-              gh secret set GMAIL_OAUTH_TOKEN --repo "${GITHUB_REPOSITORY}"
-            echo "Updated OAuth token!"
+          if [[ -z "${UPDATED_TOKEN}" || "${UPDATED_TOKEN}" == "${INITIAL_TOKEN}" ]]; then
+            exit 0
           fi
 
-          rm -f "${CONFIG_PATH}"
+          if [[ -z "${GH_REFRESH_TOKEN}" ]]; then
+            echo "OAuth token changed, but GH_REFRESH_TOKEN is not set; skipping secret update." >&2
+            exit 0
+          fi
+
+          token_json="$(curl -fsSL \
+            -H "Accept: application/json" \
+            --data-urlencode "client_id=${CLIENT_ID}" \
+            --data-urlencode "grant_type=refresh_token" \
+            --data-urlencode "refresh_token=${GH_REFRESH_TOKEN}" \
+            "https://github.com/login/oauth/access_token")"
+
+          GH_TOKEN="$(printf '%s' "${token_json}" | jq -r '.access_token // empty')"
+          NEXT_REFRESH_TOKEN="$(printf '%s' "${token_json}" | jq -r '.refresh_token // empty')"
+
+          if [[ -z "${GH_TOKEN}" ]]; then
+            err="$(printf '%s' "${token_json}" | jq -r '.error_description // .error // "unknown_error"')"
+            echo "Failed to exchange GH_REFRESH_TOKEN: ${err}" >&2
+            exit 1
+          fi
+
+          export GH_TOKEN
+          printf '%s' "${UPDATED_TOKEN}" | \
+            gh secret set GMAIL_OAUTH_TOKEN --repo "${GITHUB_REPOSITORY}"
+          echo "Updated GMAIL_OAUTH_TOKEN secret."
+
+          if [[ -n "${NEXT_REFRESH_TOKEN}" && "${NEXT_REFRESH_TOKEN}" != "${GH_REFRESH_TOKEN}" ]]; then
+            printf '%s' "${NEXT_REFRESH_TOKEN}" | \
+              gh secret set GH_REFRESH_TOKEN --repo "${GITHUB_REPOSITORY}"
+            echo "Rotated GH_REFRESH_TOKEN secret."
+          fi
