@@ -2,24 +2,20 @@ package cmd
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"log"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/JeffFaer/inbox-at-home/config"
 	"github.com/JeffFaer/inbox-at-home/gmail"
-	myyaml "github.com/JeffFaer/inbox-at-home/yaml"
 	"github.com/adrg/xdg"
 	console "github.com/phsym/console-slog"
 	"github.com/spf13/cobra"
 	slogctx "github.com/veqryn/slog-context"
-	yaml "go.yaml.in/yaml/v3"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
-	"tailscale.com/atomicfile"
 )
 
 // https://developers.google.com/identity/protocols/oauth2#installed
@@ -40,9 +36,8 @@ var (
 		Use:   "inbox-at-home",
 		Short: "A tool to help manage your Gmail filters in a somewhat convoluted manner.",
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
-			var err error
-			config, err = readConfig()
-			if err != nil {
+			cfg = defaultConfig
+			if err := config.Read(configFile, &cfg); err != nil {
 				return err
 			}
 
@@ -53,79 +48,12 @@ var (
 	}
 
 	configFile string
-	config     Config
+	cfg        config.Config
 )
 
-type Config struct {
-	ClientID     string `yaml:"client_id"`
-	ClientSecret string `yaml:"client_secret"`
-	OauthToken   string `yaml:"token"`
-
-	raw *yaml.Node `yaml:"-"`
-}
-
-var defaultConfig = Config{
+var defaultConfig = config.Config{
 	ClientID:     defaultClientID,
 	ClientSecret: defaultClientSecret,
-}
-
-func readConfig() (Config, error) {
-	f, err := os.Open(configFile)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return defaultConfig, nil
-		}
-		return Config{}, err
-	}
-	defer f.Close()
-
-	ret := defaultConfig
-	ret.raw = new(yaml.Node)
-	if err := myyaml.Decode(f, ret.raw, &ret); err != nil {
-		return Config{}, err
-	}
-
-	return ret, nil
-}
-
-func writeConfig(config Config) error {
-	if config.raw == nil {
-		// Default config. Nothing to persist.
-		return nil
-	}
-
-	original := defaultConfig
-	if err := config.raw.Decode(&original); err != nil {
-		return fmt.Errorf("could not decode original YAML content. How is this even possible?")
-	}
-	current := config
-	current.raw = nil
-
-	if original == current {
-		// Nothing updated. Nothing to persist.
-		return nil
-	}
-
-	cfg, err := myyaml.Update(config.raw, current, defaultConfig)
-	if err != nil {
-		return fmt.Errorf("manipulating YAML: %w", err)
-	}
-
-	if cfg == nil {
-		slog.Warn("YAML manipulation found nothing to update even though original != current. How is this possible?", "original", original, "current", current)
-		return nil
-	}
-
-	if err := os.MkdirAll(filepath.Dir(configFile), 0600); err != nil {
-		return fmt.Errorf("could not create directory for config file: %w", err)
-	}
-
-	data, err := yaml.Marshal(cfg)
-	if err != nil {
-		return err
-	}
-
-	return atomicfile.WriteFile(configFile, data, 0600)
 }
 
 func setupLogging(cmd *cobra.Command) {
@@ -140,7 +68,7 @@ func setupLogging(cmd *cobra.Command) {
 	cmd.SetContext(ctx)
 }
 
-func oauth2Config(cfg Config) *oauth2.Config {
+func oauth2Config(cfg config.Config) *oauth2.Config {
 	return &oauth2.Config{
 		ClientID:     cfg.ClientID,
 		Scopes:       gmail.Scopes,
