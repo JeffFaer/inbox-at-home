@@ -37,7 +37,7 @@ var sync = &cobra.Command{
 		} else {
 			store = oauth.NewKeyringTokenStore("gmail")
 		}
-		oauthConfig := oauth2Config(cfg)
+		oauthConfig := gmail.OAuthConfig(cfg)
 		src := oauth.ReadOrCreateToken(ctx, oauthConfig, store, oauth.NewWebTokenSource(ctx, oauthConfig))
 		svc, err := gmail.NewService(ctx, src)
 		if err != nil {
