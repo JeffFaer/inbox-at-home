@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bufio"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -8,17 +9,23 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"os"
 	"strings"
 
 	"github.com/JeffFaer/inbox-at-home/oauth"
 	"github.com/google/go-github/v92/github"
+	"github.com/pkg/browser"
 	"github.com/spf13/cobra"
 	"golang.org/x/crypto/nacl/box"
 	"golang.org/x/oauth2"
 	ghauth "golang.org/x/oauth2/github"
 )
 
-const inboxAtHomeClientID = "Iv23livWszuwQuBsoF76"
+const (
+	inboxAtHomeAppID    = 6274898
+	inboxAtHomeClientID = "Iv23livWszuwQuBsoF76"
+	inboxAtHomeSlug     = "inbox-at-home"
+)
 
 var (
 	authorizeGitHub = &cobra.Command{
@@ -50,6 +57,25 @@ var (
 
 			client := githubClient{client: c}
 
+			for {
+				if err := client.checkAppInstalled(ctx, repo); err != nil {
+					if errors.Is(err, errAppNotInstalled) {
+						url := fmt.Sprintf("https://github.com/apps/%s/installations/new", inboxAtHomeSlug)
+						fmt.Printf("GitHub App %s does not have access to %s.\n", inboxAtHomeSlug, repo)
+						fmt.Printf("Please visit the following URL to install it: %s\n", url)
+						fmt.Println("Press Enter after completing installation...")
+						if err := browser.OpenURL(url); err != nil {
+							slog.Warn("Could not open URL.", "error", err)
+						}
+						_, _ = bufio.NewReader(os.Stdin).ReadBytes('\n')
+						continue
+					}
+
+					slog.Warn("Could not determine whether GitHub app is installed. Continuing anyway.", "error", err)
+				}
+				break
+			}
+
 			if gmailOAuthToken {
 				err = errors.Join(err, client.createSecret(ctx, repo, gmailOAuthTokenSecretName, createGmailOAuthToken, force))
 			}
@@ -76,6 +102,10 @@ var (
 
 type repo struct {
 	owner, repo string
+}
+
+func (r repo) String() string {
+	return r.owner + "/" + r.repo
 }
 
 func parseGitHubURL(s string) (repo, error) {
@@ -117,9 +147,11 @@ type githubClient struct {
 
 func (c *githubClient) createSecret(ctx context.Context, repo repo, secretName string, secretValue func(context.Context) (string, error), overwriteExisting bool) error {
 	if !overwriteExisting {
-		secret, _, err := c.client.Actions.GetRepoSecret(ctx, repo.owner, repo.repo, secretName)
+		secret, resp, err := c.client.Actions.GetRepoSecret(ctx, repo.owner, repo.repo, secretName)
 		if err != nil {
-			return fmt.Errorf("could not look up existing secret %q: %w", secretName, err)
+			if resp.StatusCode != 404 {
+				return fmt.Errorf("could not look up existing secret %q: %w", secretName, err)
+			}
 		}
 		if secret != nil {
 			return fmt.Errorf("cannot overwrite secret %q without --force", secretName)
@@ -183,6 +215,32 @@ func encrypt(pk *github.PublicKey, val string) (string, error) {
 
 	return base64.StdEncoding.EncodeToString(sealed), nil
 }
+
+func (c *githubClient) checkAppInstalled(ctx context.Context, target repo) error {
+	for inst, err := range c.client.Apps.ListUserInstallationsIter(ctx, &github.ListOptions{PerPage: 100}) {
+		if err != nil {
+			return fmt.Errorf("ListUserInstallations: %w", err)
+		}
+
+		if inst.GetAppID() != inboxAtHomeAppID || !strings.EqualFold(inst.GetAppSlug(), inboxAtHomeSlug) {
+			continue
+		}
+
+		for repo, err := range c.client.Apps.ListUserReposIter(ctx, inst.GetID(), &github.ListOptions{PerPage: 100}) {
+			if err != nil {
+				return fmt.Errorf("ListUserRepos: %w", err)
+			}
+
+			if strings.EqualFold(repo.GetFullName(), target.String()) {
+				return nil
+			}
+		}
+	}
+
+	return fmt.Errorf("%s: %w", target, errAppNotInstalled)
+}
+
+var errAppNotInstalled = errors.New("inbox-at-home app not installed")
 
 func createGmailOAuthToken(ctx context.Context) (string, error) {
 	src := gmailTokenSource(ctx, cfg)
