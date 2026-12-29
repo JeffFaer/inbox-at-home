@@ -69,3 +69,8 @@ func (ts *configTokenStore) Write(token string) error {
 	ts.config.OAuthToken = token
 	return config.Write(configFile, defaultConfig, ts.config)
 }
+
+func (ts *configTokenStore) Clear() error {
+	ts.config.OAuthToken = ""
+	return config.Write(configFile, defaultConfig, ts.config)
+}
