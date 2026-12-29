@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"log"
 	"log/slog"
 	"os"
@@ -35,7 +36,9 @@ var (
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
 			cfg = defaultConfig
 			if err := config.Read(configFile, &cfg); err != nil {
-				return err
+				if !errors.Is(err, os.ErrNotExist) {
+					return err
+				}
 			}
 
 			setupLogging(cmd)
