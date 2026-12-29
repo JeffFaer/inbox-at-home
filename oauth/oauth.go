@@ -28,11 +28,13 @@ type TokenSource interface {
 type TokenStore interface {
 	Token() (*Token, error)
 	Write(*Token) error
+	Clear() error
 }
 
 type StringStore interface {
 	Read() (string, error)
 	Write(string) error
+	Clear() error
 }
 
 type SerializingTokenStore struct {
@@ -69,6 +71,10 @@ func (ts SerializingTokenStore) Write(tok *Token) error {
 func Serialize(tok *Token) (string, error) {
 	b, err := json.Marshal(tok)
 	return string(b), err
+}
+
+func (ts SerializingTokenStore) Clear() error {
+	return ts.Delegate.Clear()
 }
 
 type keyringTokenStore struct {
@@ -112,6 +118,10 @@ func (ts keyringTokenStore) Read() (string, error) {
 
 func (ts keyringTokenStore) Write(token string) error {
 	return keyring.Set(ts.service, ts.user, token)
+}
+
+func (ts keyringTokenStore) Clear() error {
+	return keyring.Delete(ts.service, ts.user)
 }
 
 func ReadOrCreateToken(ctx context.Context, config *oauth2.Config, tokenStore TokenStore, src TokenSource) oauth2.TokenSource {
@@ -201,7 +211,7 @@ func (ts *savingTokenSource) Token() (*Token, error) {
 	defer ts.m.Unlock()
 	if ts.last == nil || ts.last.Token.Expiry != ret.Token.Expiry {
 		if ts.last != nil {
-			slog.Info("Token refreshed.")
+			slog.Info("Token refreshed.", "client_id", ret.ClientID)
 		}
 		ts.last = ret
 		if err := ts.write(ret); err != nil {

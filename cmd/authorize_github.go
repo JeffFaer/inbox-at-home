@@ -48,7 +48,8 @@ var (
 				Endpoint: ghauth.Endpoint,
 				ClientID: inboxAtHomeClientID,
 			}
-			src := oauth.ReadOrCreateToken(ctx, oauthConfig, oauth.NewKeyringTokenStore("github"), oauth.NewDeviceTokenSource(ctx, oauthConfig))
+			tokenStore := oauth.NewKeyringTokenStore("github")
+			src := oauth.ReadOrCreateToken(ctx, oauthConfig, tokenStore, oauth.NewDeviceTokenSource(ctx, oauthConfig))
 			httpClient := oauth2.NewClient(ctx, src)
 			c, err := github.NewClient(github.WithHTTPClient(httpClient))
 			if err != nil {
@@ -76,8 +77,9 @@ var (
 				break
 			}
 
+			var errs []error
 			if gmailOAuthToken {
-				err = errors.Join(err, client.createSecret(ctx, repo, gmailOAuthTokenSecretName, createGmailOAuthToken, force))
+				errs = append(errs, errors.Join(err, client.createSecret(ctx, repo, gmailOAuthTokenSecretName, createGmailOAuthToken, force)))
 			}
 			if githubRefreshToken {
 				createGithubRefreshToken := func(context.Context) (string, error) {
@@ -87,9 +89,17 @@ var (
 					}
 					return tok.RefreshToken, nil
 				}
-				err = errors.Join(err, client.createSecret(ctx, repo, githubRefreshTokenSecretName, createGithubRefreshToken, force))
+				err := client.createSecret(ctx, repo, githubRefreshTokenSecretName, createGithubRefreshToken, force)
+				errs = append(errs, err)
+				if err == nil {
+					// Unlike Gmail, GitHub OAuth tokens can't be shared. Once the GitHub
+					// token is refreshed externally, it's no longer valid here.
+					if err := tokenStore.Clear(); err != nil {
+						slog.Warn("Unable to clear GitHub secret from keyring.", "error", err)
+					}
+				}
 			}
-			return err
+			return errors.Join(errs...)
 		},
 	}
 
